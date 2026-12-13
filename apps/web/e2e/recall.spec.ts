@@ -439,3 +439,99 @@ test("Quellenansicht mit fremdem Speicherpfad wird beim Import abgelehnt", async
   });
   expect(error?.message).toContain("source_view_not_uploaded_or_foreign");
 });
+
+test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async ({ page }) => {
+  const admin = getAdmin();
+  const base = {
+    source: "VL02.pdf",
+    source_ref: "Folie 4",
+    type: "basic",
+    warum_relevant: "Testkarte für die E2E-Tests.",
+  };
+  const { error } = await admin.rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: [
+      {
+        ...base,
+        course: "E2E Rechnung",
+        format: "anwendung",
+        front: "E = 600, D = 400. Weights?",
+        steps: ["V = 600 + 400 = 1,000", "E/V = 0.6"],
+        back: "D/V = 0.4",
+      },
+      {
+        ...base,
+        course: "E2E Falle",
+        format: "falle",
+        verdict: false,
+        front: "Breadth-first search always finds the least-cost path.",
+        back: "False: it finds the path with the fewest actions.",
+      },
+    ],
+  });
+  if (error) throw error;
+  const { data: courses } = await admin.from("courses").select("id, name").eq("user_id", userId);
+  const courseId = (name: string) => courses!.find((c) => c.name === name)!.id as string;
+
+  await login(page);
+
+  // Rechnung: Schritte einzeln, danach das Ergebnis und die Bewertung.
+  await page.goto(`/study?course=${courseId("E2E Rechnung")}`);
+  await expect(page.getByTestId("steps")).toHaveCount(0);
+  await page.getByTestId("next-step").click();
+  await expect(page.getByTestId("steps").locator("li")).toHaveCount(1);
+  await expect(page.getByTestId("answer")).toHaveCount(0);
+  await page.getByTestId("next-step").click();
+  await expect(page.getByTestId("steps").locator("li")).toHaveCount(2);
+  await expect(page.getByTestId("next-step")).toHaveText("Ergebnis zeigen");
+  await page.getByTestId("next-step").click();
+  await expect(page.getByTestId("answer")).toContainText("D/V = 0.4");
+  await expect(page.getByTestId("grade-3")).toBeVisible();
+
+  // Falle: erst urteilen, dann Auflösung mit Rückmeldung.
+  await page.goto(`/study?course=${courseId("E2E Falle")}`);
+  await expect(page.getByText("Richtig oder falsch?")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Antwort zeigen" })).toHaveCount(0);
+  await page.getByTestId("judge-true").click();
+  await expect(page.getByTestId("verdict")).toHaveText("Daneben – die Aussage ist falsch.");
+  await expect(page.getByTestId("answer")).toContainText("fewest actions");
+  await page.getByTestId("grade-1").click();
+  await expect.poll(() => count("review_logs")).toBe(1);
+});
+
+test("Zusammenfassung: Import per RPC, Ersetzen und Anzeige mit Inhaltsverzeichnis", async ({ page }) => {
+  const course = "E2E Zusammenfassung";
+  const text = (topic: string) =>
+    `## Worum es geht\n\n${"Ein Satz zum Thema. ".repeat(12)}\n\n## ${topic}\n\nDie Formel $EV = EBITDA \\times M$ gilt.\n\n> **Klausur:** Equity Value = EV − Net Debt.\n\n### Übung\n\nRechnen.`;
+  const summaries = [
+    { course, scope: "00-kurs", title: "Überblick", position: 0, markdown: text("Größen"), sources: ["VL01.pdf"] },
+    { course, scope: "01-block", title: "Block eins", position: 1, markdown: text("Hebel"), sources: ["VL02.pdf"] },
+  ];
+  const first = await getAdmin().rpc("import_summaries_for", { p_user: userId, p_summaries: summaries });
+  expect(first.error).toBeNull();
+  expect(first.data).toMatchObject({ written: 2, removed: 0 });
+
+  // Ersetzen: ein Abschnitt fällt weg, erneuter Import legt nichts doppelt an
+  const second = await getAdmin().rpc("import_summaries_for", {
+    p_user: userId,
+    p_summaries: [summaries[0]],
+    p_replace_course: true,
+  });
+  expect(second.data).toMatchObject({ written: 1, removed: 1 });
+  await getAdmin().rpc("import_summaries_for", { p_user: userId, p_summaries: summaries });
+  expect(await count("summaries")).toBe(2);
+
+  await login(page);
+  const { data: courseRow } = await getAdmin().from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+  await page.goto(`/course?id=${courseRow!.id}`);
+  await page.getByRole("link", { name: "Zusammenfassung" }).click();
+  await page.waitForURL("**/summary?id=*");
+  await expect(page.getByRole("heading", { name: "Größen" })).toBeVisible();
+  await expect(page.locator(".summary-text .katex").first()).toBeVisible();
+  await expect(page.locator(".summary-text blockquote")).toContainText("Klausur:");
+  await page.getByRole("tab", { name: "Block eins" }).click();
+  await expect(page.getByRole("heading", { name: "Hebel" })).toBeVisible();
+  await page.getByRole("link", { name: "Übung" }).click();
+  await expect(page).toHaveURL(/#ubung$/);
+});

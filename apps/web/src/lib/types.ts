@@ -1,7 +1,7 @@
 export type NoteType = "basic" | "cloze";
 export type NoteStatus = "draft" | "approved" | "rejected" | "suspended";
 export type Priority = "hoch" | "mittel" | "niedrig";
-export type NoteFormat = "warum" | "cloze" | "anwendung" | "bild";
+export type NoteFormat = "warum" | "cloze" | "anwendung" | "bild" | "vergleich" | "falle";
 
 /** Verdeckter Bereich einer Bildkarte, relativ zur Bildgröße (0..1). */
 export type Occlusion = { x: number; y: number; w: number; h: number };
@@ -57,6 +57,10 @@ export type Note = {
   image_path: string | null;
   occlusion: Occlusion | null;
   source_view: SourceView | null;
+  /** Rechnung: Lösungsschritte, nacheinander aufgedeckt. */
+  steps: string[] | null;
+  /** Falle: true, wenn die Aussage richtig ist. */
+  verdict: boolean | null;
   created_at: string;
 };
 
@@ -96,6 +100,8 @@ export type StudyCard = {
   image_path: string | null;
   occlusion: Occlusion | null;
   source_view: SourceView | null;
+  steps: string[] | null;
+  verdict: boolean | null;
 };
 
 export type Settings = {
@@ -119,4 +125,16 @@ export type StatsOverview = {
   states: Record<string, number>;
   decisions: { approved: number; rejected: number; draft: number };
   total_reviews: number;
+};
+
+/** Lernskript eines Kurses für einen Abschnitt (Überblick oder Woche), erzeugt in der Pipeline. */
+export type Summary = {
+  id: string;
+  course_id: string;
+  scope: string;
+  title: string;
+  position: number;
+  markdown: string;
+  sources: string[];
+  generated_at: string;
 };

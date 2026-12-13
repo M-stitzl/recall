@@ -39,7 +39,14 @@ export function readNotes(file: string): ImportNote[] {
 }
 
 /** Zielmix aus pipeline/prompts/cards.md (Anteile, keine harten Grenzen). */
-const TARGET_MIX: Record<NoteFormat, number> = { warum: 0.4, cloze: 0.25, anwendung: 0.2, bild: 0.15 };
+const TARGET_MIX: Record<NoteFormat, number> = {
+  warum: 0.3,
+  vergleich: 0.15,
+  falle: 0.15,
+  anwendung: 0.2,
+  cloze: 0.15,
+  bild: 0.05,
+};
 
 export function summarize(notes: ImportNote[]): string {
   const flagged = notes.filter((n) => n.check && (!n.check.ok || n.check.issues.length > 0)).length;
@@ -64,6 +71,15 @@ export function warnings(notes: ImportNote[]): string[] {
     }
     if (note.format === "anwendung" && !/\d/.test(note.front)) {
       result.push(`Note ${index + 1}: Anwendungsaufgabe ohne Zahlen auf der Vorderseite`);
+    }
+    if (note.format === "warum" && !note.extra.trim()) {
+      result.push(`Note ${index + 1}: Konzeptkarte ohne Erklärung in „extra“`);
+    }
+    if (note.format === "falle" && !/^(richtig|falsch|true|false|correct|wrong)\b/i.test(note.back.trim())) {
+      result.push(`Note ${index + 1}: Falle-Rückseite beginnt nicht mit dem Urteil (z. B. „Falsch: …“)`);
+    }
+    if (note.format === "anwendung" && sentenceCount(note.back) > 2 && !note.steps) {
+      result.push(`Note ${index + 1}: langer Rechenweg ohne „steps“ – in Schritte aufteilen`);
     }
   });
   return result;

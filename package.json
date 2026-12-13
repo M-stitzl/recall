@@ -19,7 +19,11 @@
     "cards:upload-images": "pnpm --filter @recall/pipeline upload-images",
     "cards:bild": "pipeline/.venv/Scripts/python pipeline/bildkarten.py",
     "cards:attach-sources": "pnpm --filter @recall/pipeline attach-sources",
-    "cards:quellen": "pipeline/.venv/Scripts/python pipeline/quellen.py"
+    "cards:quellen": "pipeline/.venv/Scripts/python pipeline/quellen.py",
+    "cards:sync": "pnpm --filter @recall/pipeline sync",
+    "cards:coverage": "pnpm --filter @recall/pipeline coverage",
+    "summaries:validate": "pnpm --filter @recall/pipeline summaries validate",
+    "summaries:import": "pnpm --filter @recall/pipeline summaries import"
   },
   "devDependencies": {
     "supabase": "^2"

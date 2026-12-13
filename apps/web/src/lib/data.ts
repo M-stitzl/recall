@@ -9,6 +9,7 @@ import {
   type Settings,
   type StatsOverview,
   type StudyCard,
+  type Summary,
 } from "./types";
 
 /** Datenzugriffe der App. Alle Abfragen laufen mit der Session des Nutzers (RLS). */
@@ -71,7 +72,7 @@ export async function deleteCourse(id: string): Promise<void> {
 }
 
 const NOTE_COLUMNS =
-  "id, course_id, source_id, type, front, back, extra, source_ref, tags, priority, status, origin, reject_reason, ai_flags, format, relevance, image_path, occlusion, source_view, created_at";
+  "id, course_id, source_id, type, front, back, extra, source_ref, tags, priority, status, origin, reject_reason, ai_flags, format, relevance, image_path, occlusion, source_view, steps, verdict, created_at";
 
 export async function fetchDrafts(limit = 200): Promise<NoteWithContext[]> {
   return unwrap(
@@ -90,6 +91,28 @@ export async function countDrafts(): Promise<number> {
     .from("notes")
     .select("id", { count: "exact", head: true })
     .eq("status", "draft");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
+/** Zusammenfassungen eines Kurses, Überblick zuerst. */
+export async function fetchSummaries(courseId: string): Promise<Summary[]> {
+  return unwrap(
+    await getSupabase()
+      .from("summaries")
+      .select("id, course_id, scope, title, position, markdown, sources, generated_at")
+      .eq("course_id", courseId)
+      .order("position")
+      .order("scope"),
+  ) as Summary[];
+}
+
+/** Anzahl der Zusammenfassungen je Kurs (für die Kursseite). */
+export async function countSummaries(courseId: string): Promise<number> {
+  const { count, error } = await getSupabase()
+    .from("summaries")
+    .select("id", { count: "exact", head: true })
+    .eq("course_id", courseId);
   if (error) throw new Error(error.message);
   return count ?? 0;
 }

@@ -1,0 +1,116 @@
+# Zusammenfassung erzeugen (Lernskript v1)
+
+Versionierter Prompt-Baustein für `/zusammenfassung`. Änderungen an Aufbau und Qualität der
+Zusammenfassungen laufen über diese Datei.
+
+**v1 (12.12.2026):** erste Fassung. Ein Überblick für den ganzen Kurs plus ein Abschnitt pro
+Vorlesungsblock, aus allen extrahierten Quellen, auf das Prüfungsprofil zugeschnitten.
+
+## Ziel
+
+Ein Lernskript, mit dem man sich **in der letzten Woche vor der Klausur** den ganzen Stoff
+zurückholt: kürzer als die Folien, vollständig in allem, was prüfungsrelevant ist, und nach dem
+Klausurformat gewichtet. Die Karteikarten üben den Abruf; die Zusammenfassung liefert den
+Zusammenhang, den einzelne Karten nicht zeigen.
+
+## Lies vorher
+
+1. `kurse/<kurs>/pruefungsprofil.md` – Format, Gewichtung, Aufgabentypen, Formeln.
+2. `kurse/<kurs>/manifest.json` – welche Quellen es gibt (Art, Woche).
+3. **Alle** Extrakte unter `kurse/<kurs>/_extrakt/`, vollständig. Folienbilder ansehen, wenn der
+   Text einer Folie allein nicht verständlich ist (Grafiken, Tabellen, Frameworks).
+4. Übungen und Lösungen: Sie zeigen, wie gerechnet und gefragt wird.
+5. Vorhandene Karten (`_karten/*.notes.json`) nur zum Abgleich der Begriffe, nicht als Quelle.
+
+## Abschnitte (`scope`)
+
+| scope | Titel | Inhalt |
+| --- | --- | --- |
+| `00-kurs` | Überblick | Der rote Faden des Kurses auf einer Seite, Klausurformat, die 10–15 Dinge, die sicher sitzen müssen, Formelsammlung, Lernplan bis zur Klausur |
+| `<nn>-<block>` | Name des Blocks | ein Abschnitt pro Vorlesungsordner bzw. Themenblock, in Kursreihenfolge (`position` = Ordnernummer) |
+
+`scope` nur aus a–z, 0–9 und Bindestrich, aus dem Ordnernamen abgeleitet, z. B.
+`04-investment-process-i`. Ein Ordner ohne prüfungsrelevante Inhalte (nur Organisatorisches)
+bekommt keinen Abschnitt; das steht dann im Überblick.
+
+## Aufbau eines Block-Abschnitts
+
+```markdown
+## Worum es geht
+Zwei bis vier Sätze: Fragestellung des Blocks und wie er an den vorigen anschließt.
+
+## <Thema 1>
+Erklärung in eigenen Worten: Definition → Mechanik/Intuition → Abgrenzung → Beispiel.
+Formeln in $…$ bzw. $$…$$ mit Erklärung jeder Größe.
+
+> **Klausur:** Wie das Thema laut Prüfungsprofil abgefragt wird (MC-Falle, Rechenweg, typische Zahl).
+
+## <Thema 2> …
+
+## Typische Fallen
+- Aussage, die falsch ist → warum, und was richtig ist.
+
+## Rechenwege
+Je Aufgabentyp aus Übungen: Schritte als nummerierte Liste, ein **eigenes** Zahlenbeispiel
+durchgerechnet (Ergebnis per Skript nachrechnen).
+
+## Selbsttest
+5–10 Fragen ohne Lösung, die den Block abdecken (Lösung steht oben im Text).
+```
+
+Überschriften: `##` für Themen, `###` für Unterthemen. Die App baut daraus das Inhaltsverzeichnis.
+
+## Aufbau des Überblicks (`00-kurs`)
+
+1. `## Klausur auf einen Blick` – Format, Dauer, Hilfsmittel, Aufgabentypen, Gewichtung als Tabelle.
+2. `## Der rote Faden` – die Logik des Kurses in einem Absatz pro Block.
+3. `## Was sicher sitzen muss` – nummerierte Liste der 10–15 wichtigsten Aussagen/Methoden,
+   je mit Verweis auf den Block.
+4. `## Formelsammlung` – Tabelle Formel | Bedeutung | Block.
+5. `## Begriffe, die verwechselt werden` – Tabelle Begriff A | Begriff B | Unterschied.
+6. `## Lernplan bis zur Klausur` – Wochen bis zum Klausurtermin (aus dem Profil), je Woche:
+   welche Blöcke, welche Übungen nachrechnen. Wenn der Termin unbekannt ist: als Reihenfolge.
+7. `## Lücken der Unterlagen` – was laut Profil prüfungsrelevant ist, aber in den Unterlagen
+   fehlt (z. B. Gastvorträge ohne Folien, nicht geladene Lernpfade). Ehrlich benennen.
+
+## Regeln
+
+1. **Eigene Formulierungen.** Kein Folientext abschreiben, keine Folien-Aufzählungen
+   übernehmen. Erklären, nicht stichpunktartig wiedergeben.
+2. **Nichts erfinden.** Jede inhaltliche Aussage stammt aus den Quellen. Allgemeinwissen nur zur
+   Erklärung eines Quelleninhalts und dann knapp. Unklare Stellen als solche markieren.
+3. **Quellenverweise** am Ende eines Themas in Kurzform, z. B. *(Intro F7–9; Tut3 Lösung F38)*.
+4. **Gewichtung wie im Profil:** „hoch“ ausführlich mit Beispiel und Klausurhinweis, „mittel“
+   kompakt, „niedrig“ in einem Satz oder einer Tabellenzeile.
+5. **Klausurformat beachten:** MC → Abgrenzungen und Fallen betonen; Rechnen → Rechenwege mit
+   Zahlen; Freitext/Essay → Argumentationsgerüste (These, Begründung, Beispiel, Grenzen);
+   Open Book → Struktur und Vorgehen statt Definitionen zum Auswendiglernen.
+6. **Sprache:** Deutsch; Fachbegriffe in der Kurssprache (meist Englisch) beibehalten und beim
+   ersten Auftreten kurz übersetzen.
+7. **Nur Markdown**, kein HTML. Erlaubt: Überschriften, Absätze, Listen, Tabellen, `> ` für
+   Klausurhinweise, `**fett**`, `` `code` ``, `---`, Formeln in `$…$`/`$$…$$` (in JSON
+   Backslashes verdoppeln).
+8. **Länge:** so kurz wie möglich, so lang wie nötig. Richtwert pro Block 800–2.500 Wörter,
+   Überblick 800–1.500 Wörter.
+
+## Ausgabe
+
+Eine Datei `kurse/<kurs>/_zusammenfassung/zusammenfassung.summary.json`, ein JSON-Array:
+
+```json
+[
+  {
+    "course": "<exakt der Kursname = Ordnername>",
+    "scope": "00-kurs",
+    "title": "Überblick",
+    "position": 0,
+    "markdown": "## Klausur auf einen Blick\n\n…",
+    "sources": ["02 Introduction/PE_Introduction_Slides_v2.pdf", "…"]
+  }
+]
+```
+
+`sources` = alle für den Abschnitt ausgewerteten Dateien (Pfad wie im Manifest).
+Zum Schluss: `pnpm summaries:validate "<datei>"` muss fehlerfrei durchlaufen; Warnungen prüfen.
+Ein Python-Skript zum Zusammenbauen ist sinnvoll: Markdown in `_zusammenfassung/<scope>.md`
+schreiben, dann zu JSON zusammenfügen – so bleiben die Texte lesbar und Backslashes korrekt.

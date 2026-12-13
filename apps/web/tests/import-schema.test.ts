@@ -201,3 +201,48 @@ describe("Quellenansicht", () => {
     expect(pendingSourceUploads([local, uploaded, base])).toBe(1);
   });
 });
+
+describe("Kartenformat v3: Vergleich, Falle, mehrstufige Rechnung", () => {
+  const vergleich = {
+    ...warum,
+    format: "vergleich",
+    front: "UCS vs. A*: Wonach ordnen beide ihre Frontier?",
+    back: "UCS nach g(n), A* nach f(n) = g(n) + h(n).",
+  };
+  const falle = {
+    ...warum,
+    format: "falle",
+    front: "Breitensuche findet immer den kostengünstigsten Pfad.",
+    back: "Falsch: Sie findet den Pfad mit den wenigsten Aktionen.",
+    verdict: false,
+  };
+  const rechnung = {
+    ...anwendung,
+    steps: ["MoM = 450 / 150 = 3,0x", "IRR = 3,0^(1/4) − 1"],
+    back: "IRR ≈ 31,6 %",
+  };
+
+  it("akzeptiert die neuen Kartentypen", () => {
+    expect(parseImport([vergleich, falle, rechnung]).ok).toBe(true);
+  });
+
+  it("verlangt bei einer Falle das Urteil", () => {
+    const result = parseImport([{ ...falle, verdict: undefined }]);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.issues[0].path).toBe("verdict");
+  });
+
+  it("erlaubt Urteil und Schritte nur beim passenden Kartentyp", () => {
+    expect(parseImport([{ ...warum, verdict: true }]).ok).toBe(false);
+    expect(parseImport([{ ...warum, steps: ["a", "b"] }]).ok).toBe(false);
+  });
+
+  it("lehnt einen einzelnen oder leeren Schritt ab", () => {
+    expect(parseImport([{ ...rechnung, steps: ["nur einer"] }]).ok).toBe(false);
+    expect(parseImport([{ ...rechnung, steps: ["a", " "] }]).ok).toBe(false);
+  });
+
+  it("verlangt Frage und Antwort (type basic) für Vergleich und Falle", () => {
+    expect(parseImport([{ ...vergleich, type: "cloze", front: "{{c1::x}}" }]).ok).toBe(false);
+  });
+});

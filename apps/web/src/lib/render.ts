@@ -1,5 +1,5 @@
 import katex from "katex";
-import { CLOZE_PATTERN } from "@recall/schema";
+import { CLOZE_PATTERN, uniqueSlug } from "@recall/schema";
 
 /**
  * Wandelt Kartentext in sicheres HTML um.
@@ -92,13 +92,21 @@ export function renderText(text: string, options: RenderOptions = {}): string {
   return guarded.restore(renderPlain(guarded.text));
 }
 
+export type MarkdownOptions = {
+  /** Überschriften bekommen eine id (Anker fürs Inhaltsverzeichnis, wie `summaryHeadings`). */
+  anchors?: boolean;
+};
+
 /**
- * Schlankes, sicheres Markdown für zitierte Textabschnitte (Lernpfad-Kapitel, Excel-Blätter):
- * Überschriften, Absätze, Listen und Tabellen. Aller Text wird escaped; Formeln wie in Karten.
+ * Schlankes, sicheres Markdown für zitierte Textabschnitte (Lernpfad-Kapitel, Excel-Blätter) und
+ * Zusammenfassungen: Überschriften, Absätze, Listen, Tabellen, Hinweiskästen (`> …`) und
+ * Trennlinien (`---`). Aller Text wird escaped; Formeln wie in Karten.
  */
-export function renderMarkdown(markdown: string): string {
+export function renderMarkdown(markdown: string, options: MarkdownOptions = {}): string {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const html: string[] = [];
+  const slugs = new Map<string, number>();
+  let quote: string[] = [];
   let paragraph: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
   let table: string[][] = [];
@@ -126,10 +134,22 @@ export function renderMarkdown(markdown: string): string {
     }
     table = [];
   };
+  const flushQuote = () => {
+    if (quote.length) {
+      const inner = quote
+        .join("\n")
+        .split(/\n\s*\n/)
+        .map((block) => `<p>${renderPlain(block.trim())}</p>`)
+        .join("");
+      html.push(`<blockquote>${inner}</blockquote>`);
+    }
+    quote = [];
+  };
   const flushAll = () => {
     flushParagraph();
     flushList();
     flushTable();
+    flushQuote();
   };
 
   for (const raw of lines) {
@@ -137,12 +157,29 @@ export function renderMarkdown(markdown: string): string {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     const bullet = /^[-*]\s+(.*)$/.exec(line);
     const numbered = /^\d+\.\s+(.*)$/.exec(line);
+    const quoted = /^>\s?(.*)$/.exec(line);
+    if (quoted) {
+      flushParagraph();
+      flushList();
+      flushTable();
+      quote.push(quoted[1]);
+      continue;
+    }
+    flushQuote();
     if (!line) {
       flushAll();
+    } else if (/^(-{3,}|\*{3,})$/.test(line)) {
+      flushAll();
+      html.push("<hr>");
     } else if (heading) {
       flushAll();
       const level = Math.min(4, Math.max(2, heading[1].length));
-      html.push(`<h${level}>${renderPlain(heading[2])}</h${level}>`);
+      const title = heading[2].replace(/\s*#+$/, "");
+      const id =
+        options.anchors && (heading[1].length === 2 || heading[1].length === 3)
+          ? ` id="${escapeHtml(uniqueSlug(title.replace(/\*\*/g, "").replace(/`/g, ""), slugs))}"`
+          : "";
+      html.push(`<h${level}${id}>${renderPlain(title)}</h${level}>`);
     } else if (line.startsWith("|")) {
       flushParagraph();
       flushList();

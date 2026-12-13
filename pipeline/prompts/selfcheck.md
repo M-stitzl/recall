@@ -19,8 +19,13 @@ erneut und prüfe **jede** Note einzeln gegen die Quelle und gegen `pipeline/pro
 7. **Kein Duplikat:** Fragt keine andere Note derselben Datei dasselbe ab?
 8. **Kartentyp passt:** Cloze-Karten bestehen den Qualitätscheck aus `cards.md` (nicht erratbar,
    kein triviales Wort, höchstens 20 Wörter, eine Lücke, erklärbar). Warum-Antworten haben höchstens
-   2 Sätze. Anwendungsaufgaben: **jedes Ergebnis nachrechnen**; ein Rechenfehler ist immer `ok: false`.
+   2 Sätze und eine `extra`-Erklärung, die nicht nur die Antwort wiederholt. Vergleichskarten nennen
+   die Dimension auf der Vorderseite. Fallen: Stimmt `verdict` mit der Quelle überein? Beginnt `back`
+   mit dem Urteil? Ist die Falle fair (keine Wortklauberei)? Rechnungen: **jedes Ergebnis und jeden
+   Schritt in `steps` nachrechnen**; ein Rechenfehler ist immer `ok: false`.
 9. **`warum_relevant`:** nennt einen konkreten Bezug zum Prüfungsprofil, keine Floskel.
+10. **Abdeckung:** Jede inhaltliche Folie ist in `abdeckung.json` als `karten` oder mit Begründung
+    erfasst, und die als `karten` markierten Folien werden tatsächlich von einer Note abgefragt.
 
 ## Ergebnis
 

@@ -9,7 +9,10 @@
     "feedback": "tsx src/feedback.ts",
     "typecheck": "tsc --noEmit",
     "upload-images": "tsx src/upload-images.ts",
-    "attach-sources": "tsx src/attach-sources.ts"
+    "attach-sources": "tsx src/attach-sources.ts",
+    "sync": "tsx src/sync.ts",
+    "coverage": "tsx src/coverage.ts",
+    "summaries": "tsx src/summaries.ts"
   },
   "dependencies": {
     "@recall/schema": "workspace:*",

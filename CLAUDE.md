@@ -16,7 +16,7 @@ freigegebene Lernkarten aus Uni-Kursen, gelernt als PWA auf iPhone und Laptop.
 
 ```
 apps/web/            Next.js-App
-  src/app/(app)/     geschützte Seiten: Heute, study, review, courses, course, import, stats, settings
+  src/app/(app)/     geschützte Seiten: Heute, study, review, courses, course, summary, import, stats, settings
   src/app/login, auth/confirm   Anmeldung (E-Mail + Passwort, Bestätigungs-/Reset-Links)
   src/lib/           fsrs.ts, queue.ts, render.ts, outbox.ts, data.ts, supabase.ts
   tests/             Vitest          e2e/   Playwright
@@ -38,7 +38,10 @@ kurse/               Kursmaterial – lokal, NIE im Repo
 | E2E-Tests (braucht `pnpm db:start`) | `pnpm test:e2e` |
 | Lint / Typen | `pnpm lint` / `pnpm typecheck` |
 | Karten-JSON prüfen / importieren | `pnpm cards:validate <datei>` / `pnpm cards:import <datei>` |
+| Abdeckung prüfen (jede Folie: Karten oder Begründung) | `pnpm cards:coverage "kurse/<kurs>"` |
+| Kurs mit neuem Kartensatz abgleichen (Probelauf, dann `--apply`) | `pnpm cards:sync "<Kurs>" <alle notes.json> --linked` |
 | Ablehnungsgründe in den Prompt zurückführen | `pnpm cards:feedback` |
+| Zusammenfassung prüfen / importieren (`--replace` entfernt weggefallene Abschnitte) | `pnpm summaries:validate <datei>` / `pnpm summaries:import <datei> --linked` |
 | Kursmaterial extrahieren | `pipeline/.venv/Scripts/python pipeline/recall_pipeline.py extract "kurse/<kurs>"` |
 
 Vor jedem Commit: `pnpm lint && pnpm typecheck && pnpm test`. Nach Änderungen an Lernsession,

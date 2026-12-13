@@ -27,10 +27,12 @@ const STATUS_LABEL: Record<NoteStatus, string> = {
 };
 
 const FORMAT_LABEL: Record<NoteFormat, string> = {
-  warum: "Warum/Wie",
+  warum: "Konzept",
   cloze: "Cloze",
-  anwendung: "Anwendung",
+  anwendung: "Rechnung",
   bild: "Bild",
+  vergleich: "Vergleich",
+  falle: "Richtig/Falsch",
 };
 
 const FILTERS: (NoteStatus | "all")[] = ["all", "approved", "draft", "suspended", "rejected"];
@@ -86,7 +88,10 @@ function CourseDetail() {
         title={course.name}
         subtitle={`${course.semester ?? "Kein Semester"} · Klausur ${formatDate(course.exam_date)}`}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Link href={`/summary?id=${course.id}`} className="btn btn-sm">
+              Zusammenfassung
+            </Link>
             <button type="button" className="btn btn-sm" onClick={() => setPanel({ kind: "course" })}>
               Bearbeiten
             </button>

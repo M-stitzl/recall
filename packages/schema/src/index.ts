@@ -27,13 +27,18 @@ const selfCheckSchema = z.object({
 
 /**
  * Kartentypen für den Kartenmix (Zielwerte siehe pipeline/prompts/cards.md):
- *  - warum: Warum/Wie-Frage, freie Antwort in höchstens 2 Sätzen (Typ basic)
- *  - cloze: Formel, Definition oder Kennzahl, genau 1 Lücke (Typ cloze)
- *  - anwendung: Mini-Rechenaufgabe mit eigenen Zahlen, Rechenweg auf der Rückseite (Typ basic)
- *  - bild: verdecktes Element in einer Grafik (noch nicht unterstützt)
+ *  - warum: Konzeptfrage (Warum/Wie), kurze Antwort, Begründung in `extra` (Typ basic)
+ *  - cloze: Formel oder Fachbegriff mit Kontext, genau 1 Lücke (Typ cloze)
+ *  - anwendung: Rechnung mit eigenen Zahlen, optional mehrstufig über `steps` (Typ basic)
+ *  - bild: verdecktes Element in einer Grafik
+ *  - vergleich: zwei oder mehr Verfahren/Begriffe abgrenzen (Typ basic)
+ *  - falle: Aussage zum Beurteilen (richtig/falsch über `verdict`), Begründung auf der Rückseite
  */
-export const NOTE_FORMATS = ["warum", "cloze", "anwendung", "bild"] as const;
+export const NOTE_FORMATS = ["warum", "cloze", "anwendung", "bild", "vergleich", "falle"] as const;
 export type NoteFormat = (typeof NOTE_FORMATS)[number];
+
+/** Höchstzahl an Lösungsschritten einer Rechnung. */
+export const MAX_STEPS = 12;
 
 /** Höchstzahl an Wörtern einer Cloze-Karte (ohne Cloze-Syntax). */
 export const CLOZE_MAX_WORDS = 20;
@@ -131,6 +136,10 @@ export const importNoteSchema = z
     occlusion: occlusionSchema.optional(),
     /** Zitierte Folien bzw. Textabschnitte zum Nachschlagen (Button „Quelle anzeigen“). */
     source_view: sourceViewSchema.optional(),
+    /** Rechnung: Lösungsschritte, in der Lernsession nacheinander aufgedeckt; `back` ist das Ergebnis. */
+    steps: z.array(z.string().trim().min(1, "Leerer Lösungsschritt")).max(MAX_STEPS, `Höchstens ${MAX_STEPS} Lösungsschritte`).optional(),
+    /** Falle: true, wenn die Aussage auf der Vorderseite richtig ist. */
+    verdict: z.boolean().optional(),
   })
   .superRefine((note, ctx) => {
     if (note.format === "bild") {
@@ -146,10 +155,22 @@ export const importNoteSchema = z
     } else if (note.image || note.image_path || note.occlusion) {
       ctx.addIssue({ code: "custom", path: ["format"], message: "Bild und Abdeckung nur bei Kartentyp „bild“" });
     }
+    if (note.steps && note.format !== "anwendung") {
+      ctx.addIssue({ code: "custom", path: ["steps"], message: "Lösungsschritte nur bei Kartentyp „anwendung“" });
+    }
+    if (note.steps?.length === 1) {
+      ctx.addIssue({ code: "custom", path: ["steps"], message: "Ein einzelner Schritt gehört in die Rückseite, nicht in „steps“" });
+    }
+    if (note.format === "falle" && note.verdict === undefined) {
+      ctx.addIssue({ code: "custom", path: ["verdict"], message: "Falle braucht „verdict“: true (Aussage richtig) oder false (falsch)" });
+    }
+    if (note.format !== "falle" && note.verdict !== undefined) {
+      ctx.addIssue({ code: "custom", path: ["verdict"], message: "„verdict“ nur bei Kartentyp „falle“" });
+    }
     if (note.format === "cloze" && note.type !== "cloze") {
       ctx.addIssue({ code: "custom", path: ["type"], message: "Kartentyp „cloze“ braucht type „cloze“" });
     }
-    if ((note.format === "warum" || note.format === "anwendung") && note.type !== "basic") {
+    if (note.format !== "cloze" && note.format !== "bild" && note.type !== "basic") {
       ctx.addIssue({
         code: "custom",
         path: ["type"],
@@ -261,4 +282,99 @@ export function parseImportText(text: string): ParseResult {
     };
   }
   return parseImport(data);
+}
+
+// ---------------------------------------------------------------------------
+// Zusammenfassungen (Lernskripte je Kurs und Abschnitt)
+// ---------------------------------------------------------------------------
+
+/** Höchstlänge einer Zusammenfassung in Zeichen (wie die Prüfung in der Datenbank). */
+export const SUMMARY_MAX_CHARS = 200_000;
+
+/** Abschnittsschlüssel: klein, Ziffern und Bindestriche, z. B. „00-kurs“ oder „04-investment-process-i“. */
+export const SUMMARY_SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
+export const importSummarySchema = z
+  .object({
+    course: z.string().trim().min(1, "Kursname fehlt"),
+    scope: z
+      .string()
+      .trim()
+      .regex(SUMMARY_SCOPE_PATTERN, "scope: nur a–z, 0–9 und Bindestriche, z. B. „00-kurs“"),
+    title: z.string().trim().min(1, "Titel fehlt"),
+    position: z.number().int().min(0).max(999).default(0),
+    markdown: z
+      .string()
+      .trim()
+      .min(200, "Zusammenfassung zu kurz (mindestens 200 Zeichen)")
+      .max(SUMMARY_MAX_CHARS, `Zusammenfassung zu lang (höchstens ${SUMMARY_MAX_CHARS} Zeichen)`),
+    /** Ausgewertete Quellen (Dateipfade relativ zum Kursordner). */
+    sources: z.array(z.string().trim().min(1)).min(1, "Mindestens eine Quelle angeben"),
+  })
+  .superRefine((summary, ctx) => {
+    if (/<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i.test(summary.markdown)) {
+      ctx.addIssue({ code: "custom", path: ["markdown"], message: "Kein HTML im Markdown – nur Markdown-Syntax" });
+    }
+  });
+
+export const importSummaryFileSchema = z
+  .array(importSummarySchema)
+  .min(1, "Die Datei enthält keine Zusammenfassung")
+  .superRefine((items, ctx) => {
+    const seen = new Set<string>();
+    items.forEach((item, index) => {
+      const key = `${item.course}\u0000${item.scope}`;
+      if (seen.has(key)) {
+        ctx.addIssue({ code: "custom", path: [index, "scope"], message: `scope „${item.scope}“ doppelt` });
+      }
+      seen.add(key);
+    });
+  });
+
+export type ImportSummary = z.infer<typeof importSummarySchema>;
+
+export type SummaryParseResult =
+  | { ok: true; summaries: ImportSummary[] }
+  | { ok: false; issues: ImportIssue[] };
+
+/** Prüft das JSON einer `*.summary.json` (Array oder einzelnes Objekt). */
+export function parseSummaries(data: unknown): SummaryParseResult {
+  const candidate = Array.isArray(data) ? data : [data];
+  const result = importSummaryFileSchema.safeParse(candidate);
+  if (result.success) return { ok: true, summaries: result.data };
+  return {
+    ok: false,
+    issues: result.error.issues.map((issue) => {
+      const [index, ...rest] = issue.path;
+      return { index: typeof index === "number" ? index : -1, path: rest.join("."), message: issue.message };
+    }),
+  };
+}
+
+/** Überschriften (## und ###) einer Zusammenfassung – für das Inhaltsverzeichnis. */
+export function summaryHeadings(markdown: string): { level: 2 | 3; text: string; slug: string }[] {
+  const used = new Map<string, number>();
+  const headings: { level: 2 | 3; text: string; slug: string }[] = [];
+  for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
+    const match = /^(#{2,3})\s+(.+?)\s*#*$/.exec(line.trim());
+    if (!match) continue;
+    const text = match[2].replace(/\*\*/g, "").replace(/`/g, "");
+    headings.push({ level: match[1].length as 2 | 3, text, slug: uniqueSlug(text, used) });
+  }
+  return headings;
+}
+
+/** Anker für eine Überschrift; doppelte Überschriften bekommen -2, -3 … */
+export function uniqueSlug(text: string, used: Map<string, number>): string {
+  const base =
+    text
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/ß/g, "ss")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "abschnitt";
+  const count = (used.get(base) ?? 0) + 1;
+  used.set(base, count);
+  return count === 1 ? base : `${base}-${count}`;
 }

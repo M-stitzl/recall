@@ -18,7 +18,7 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
 
 function isActive(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
-  if (href === "/courses") return pathname.startsWith("/course");
+  if (href === "/courses") return pathname.startsWith("/course") || pathname.startsWith("/summary");
   if (href === "/settings") return pathname.startsWith("/settings") || pathname.startsWith("/import");
   return pathname.startsWith(href);
 }

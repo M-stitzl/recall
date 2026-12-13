@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useEffectEvent } from "react";
 import { CardText } from "@/components/card-text";
+import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { NoteForm } from "@/components/note-form";
 import { SlideImage } from "@/components/slide-image";
 import { SourceViewer } from "@/components/source-viewer";
@@ -24,10 +25,12 @@ const REJECT_REASONS = [
 type Mode = "view" | "edit" | "reject";
 
 const FORMAT_LABEL: Record<NoteFormat, string> = {
-  warum: "Warum/Wie",
+  warum: "Konzept",
   cloze: "Cloze",
-  anwendung: "Anwendung",
+  anwendung: "Rechnung",
   bild: "Bild",
+  vergleich: "Vergleich",
+  falle: "Richtig/Falsch",
 };
 
 export default function ReviewPage() {
@@ -292,7 +295,10 @@ export default function ReviewPage() {
                 />
               </div>
             )}
+            {note.format === "falle" && <ClaimLabel />}
             <CardText text={note.front} highlightAll={isCloze} />
+            {note.steps && <StepList steps={note.steps} />}
+            {note.format === "falle" && note.verdict !== null && <VerdictNote verdict={note.verdict} />}
             {note.back.trim() && (
               <>
                 <hr className="my-4 border-border" />

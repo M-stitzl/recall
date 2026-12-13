@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CardText } from "@/components/card-text";
+import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { SlideImage, prefetchSlide } from "@/components/slide-image";
 import { SourceViewer } from "@/components/source-viewer";
 import { StackStrip } from "@/components/stack-strip";
@@ -55,6 +56,9 @@ function StudySession() {
     null,
   );
   const revealed = answer !== null;
+  // Rechnung: wie viele Lösungsschritte schon aufgedeckt sind. Falle: das eigene Urteil.
+  const [stepsShown, setStepsShown] = useState(0);
+  const [judged, setJudged] = useState<boolean | null>(null);
   const [pending, setPending] = useState(0);
   const shownAt = useRef(0);
 
@@ -86,6 +90,8 @@ function StudySession() {
       );
       shownAt.current = performance.now();
       setAnswer(null);
+      setStepsShown(0);
+      setJudged(null);
       setSession({ scheduler, queue, current: pickNext(queue, now), done: 0 });
     } catch (loadError) {
       setError(errorMessage(loadError));
@@ -100,8 +106,26 @@ function StudySession() {
   const reveal = useCallback(() => {
     if (!session?.current) return;
     const at = new Date();
+    setStepsShown(session.current.steps?.length ?? 0);
     setAnswer({ at, preview: previewCard(session.scheduler, session.current, at) });
   }, [session]);
+
+  const steps = session?.current?.steps ?? [];
+  const isClaim = session?.current?.format === "falle" && session.current.verdict !== null;
+
+  /** Rechnung: nächsten Schritt zeigen; nach dem letzten Schritt kommt das Ergebnis. */
+  const advance = useCallback(() => {
+    if (stepsShown < steps.length) setStepsShown(stepsShown + 1);
+    else reveal();
+  }, [stepsShown, steps.length, reveal]);
+
+  const judge = useCallback(
+    (value: boolean) => {
+      setJudged(value);
+      reveal();
+    },
+    [reveal],
+  );
 
   const grade = useCallback(
     (rating: Grade) => {
@@ -129,6 +153,8 @@ function StudySession() {
       queue.slice(0, 3).forEach((item) => prefetchSlide(item.image_path));
       shownAt.current = performance.now();
       setAnswer(null);
+      setStepsShown(0);
+      setJudged(null);
       setSession({
         scheduler: session.scheduler,
         queue,
@@ -144,9 +170,12 @@ function StudySession() {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      if (!revealed && (event.key === " " || event.key === "Enter")) {
+      if (!revealed && isClaim && ["r", "f"].includes(event.key.toLowerCase())) {
         event.preventDefault();
-        reveal();
+        judge(event.key.toLowerCase() === "r");
+      } else if (!revealed && !isClaim && (event.key === " " || event.key === "Enter")) {
+        event.preventDefault();
+        advance();
       } else if (revealed && ["1", "2", "3", "4"].includes(event.key)) {
         event.preventDefault();
         grade(Number(event.key) as Grade);
@@ -157,7 +186,7 @@ function StudySession() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, reveal, grade]);
+  }, [revealed, isClaim, judge, advance, grade]);
 
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!session) return <Loading rows={3} label="Session wird vorbereitet" />;
@@ -223,13 +252,18 @@ function StudySession() {
             />
           </div>
         )}
+        {isClaim && <ClaimLabel />}
         <CardText
           text={current.front}
           clozeOrdinal={isCloze ? current.ordinal : undefined}
           revealed={revealed}
         />
+        <StepList steps={steps} shown={stepsShown} />
         {revealed && (
           <div data-testid="answer" className="reveal">
+            {isClaim && current.verdict !== null && (
+              <VerdictNote verdict={current.verdict} judged={judged} />
+            )}
             {current.back.trim() && (
               <>
                 <hr className="my-6 border-border" />
@@ -267,6 +301,26 @@ function StudySession() {
               </button>
             ))}
           </div>
+        ) : isClaim ? (
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Ist die Aussage richtig?">
+            <button type="button" className="btn h-16 text-base" onClick={() => judge(true)} data-testid="judge-true">
+              Richtig
+            </button>
+            <button type="button" className="btn h-16 text-base" onClick={() => judge(false)} data-testid="judge-false">
+              Falsch
+            </button>
+          </div>
+        ) : steps.length > 0 ? (
+          <div className="flex gap-2">
+            <button type="button" className="btn btn-primary h-16 flex-1 text-base" onClick={advance} data-testid="next-step">
+              {stepsShown < steps.length ? `Schritt ${stepsShown + 1} von ${steps.length}` : "Ergebnis zeigen"}
+            </button>
+            {stepsShown < steps.length && (
+              <button type="button" className="btn h-16 text-base" onClick={reveal}>
+                Alles zeigen
+              </button>
+            )}
+          </div>
         ) : (
           <button type="button" className="btn btn-primary h-16 w-full text-base" onClick={reveal}>
             Antwort zeigen
@@ -276,6 +330,14 @@ function StudySession() {
           {answer ? (
             <>
               <kbd>1</kbd>–<kbd>4</kbd> bewerten · <kbd>Leertaste</kbd> für „Gut“
+            </>
+          ) : isClaim ? (
+            <>
+              <kbd>R</kbd> richtig · <kbd>F</kbd> falsch
+            </>
+          ) : steps.length > 0 ? (
+            <>
+              <kbd>Leertaste</kbd> zeigt den nächsten Schritt
             </>
           ) : (
             <>

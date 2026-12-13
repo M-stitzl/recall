@@ -91,6 +91,10 @@ def course_files(course_dir: Path) -> list[Path]:
         if path.is_file()
         and path.suffix.lower() in SUPPORTED
         and EXTRACT_DIR not in path.relative_to(course_dir).parts
+        # Eigene Arbeitsdateien sind keine Kursquellen: Ordner mit „_“ (_karten, _quellen,
+        # _zusammenfassung …) und Dateien direkt im Kursordner (Prüfungsprofil, Indizes).
+        and len(path.relative_to(course_dir).parts) > 1
+        and not any(part.startswith("_") for part in path.relative_to(course_dir).parts[:-1])
     )
 
 
