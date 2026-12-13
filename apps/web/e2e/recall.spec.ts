@@ -534,4 +534,8 @@ test("Zusammenfassung: Import per RPC, Ersetzen und Anzeige mit Inhaltsverzeichn
   await expect(page.getByRole("heading", { name: "Hebel" })).toBeVisible();
   await page.getByRole("link", { name: "Übung" }).click();
   await expect(page).toHaveURL(/#ubung$/);
+  if (test.info().project.name === "desktop") {
+    // Seitenleiste am Desktop: die angesprungene (letzte) Überschrift ist markiert
+    await expect(page.getByRole("link", { name: "Übung" })).toHaveAttribute("aria-current", "location");
+  }
 });

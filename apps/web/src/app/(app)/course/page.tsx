@@ -187,7 +187,7 @@ function CourseDetail() {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <input
-          className="field max-w-xs"
+          className="field w-full sm:max-w-xs"
           type="search"
           placeholder="Suchen …"
           aria-label="Karten durchsuchen"
@@ -195,7 +195,7 @@ function CourseDetail() {
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          className="field max-w-[11rem]"
+          className="field w-full sm:w-auto sm:max-w-[11rem]"
           aria-label="Nach Status filtern"
           value={filter}
           onChange={(e) => setFilter(e.target.value as NoteStatus | "all")}
