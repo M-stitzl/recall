@@ -539,3 +539,84 @@ test("Zusammenfassung: Import per RPC, Ersetzen und Anzeige mit Inhaltsverzeichn
     await expect(page.getByRole("link", { name: "Übung" })).toHaveAttribute("aria-current", "location");
   }
 });
+
+test("Zusammenfassung: eingebundene Folie und Export als PDF", async ({ page }) => {
+  const admin = getAdmin();
+  const slidePath = `${userId}/${"e".repeat(64)}.png`;
+  const png = readFileSync(path.join(__dirname, "../public/icons/icon-512.png"));
+  const { error: uploadError } = await admin.storage
+    .from("slides")
+    .upload(slidePath, png, { contentType: "image/png", upsert: true });
+  if (uploadError) throw uploadError;
+
+  const course = "E2E Folien";
+  const ref = "05 Woche/VL05.pdf#6";
+  const markdown = (topic: string, image: boolean) =>
+    `## ${topic}\n\n${"Ein Satz zum Thema. ".repeat(12)}\n\n${image ? `![Folie 6: Entscheidungsbaum](${ref})\n\n` : ""}> **Klausur:** Testwahl.`;
+  const summaries = [
+    { course, scope: "00-kurs", title: "Überblick", position: 0, markdown: markdown("Testwahl", true), sources: ["05 Woche/VL05.pdf"], images: [{ ref, label: "Folie 6: Entscheidungsbaum", path: slidePath }] },
+    { course, scope: "01-block", title: "Block zwei", position: 1, markdown: markdown("Regression", false), sources: ["06 Woche/VL06.pdf"] },
+  ];
+
+  // Bilder außerhalb des eigenen Ordners lehnt der Import ab
+  const foreign = await admin.rpc("import_summaries_for", {
+    p_user: userId,
+    p_summaries: [{ ...summaries[0], images: [{ ref, path: `00000000-0000-0000-0000-000000000000/${"e".repeat(64)}.png` }] }],
+  });
+  expect(foreign.error?.message).toContain("summary_image_not_uploaded_or_foreign");
+
+  const { error } = await admin.rpc("import_summaries_for", { p_user: userId, p_summaries: summaries });
+  expect(error).toBeNull();
+
+  await page.addInitScript(() => {
+    (window as unknown as { printed: number }).printed = 0;
+    window.print = () => {
+      (window as unknown as { printed: number }).printed += 1;
+      window.dispatchEvent(new Event("afterprint"));
+    };
+  });
+  await login(page);
+  const { data: courseRow } = await admin.from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+  await page.goto(`/summary?id=${courseRow!.id}`);
+
+  const slide = page.locator("[data-testid=summary-text] figure.summary-slide img");
+  await expect(slide).toHaveAttribute("src", /\/storage\/v1\/object\/sign\/slides\//);
+  await expect.poll(() => slide.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator("figure.summary-slide figcaption")).toHaveText("Folie 6: Entscheidungsbaum");
+
+  // „Als PDF“: Druckfassung mit allen Abschnitten, dann Druckdialog
+  await page.getByRole("button", { name: "Als PDF" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed)).toBe(1);
+  await expect(page.getByRole("button", { name: "Als PDF" })).toBeEnabled(); // Button wieder frei
+  // Abschnittswechsel: Strg+P druckt wieder nur den gewählten Abschnitt
+  await page.getByRole("tab", { name: "Block zwei" }).first().click();
+  await expect(page.locator("[data-testid=summary-print]")).toHaveCount(0);
+});
+
+test("Zusammenfassung: Druckfassung enthält alle Abschnitte", async ({ page }) => {
+  const course = "E2E Druck";
+  const summaries = ["Erster", "Zweiter", "Dritter"].map((title, index) => ({
+    course,
+    scope: `0${index}-teil`,
+    title,
+    position: index,
+    markdown: `## ${title} Abschnitt\n\n${"Text zum Abschnitt. ".repeat(14)}`,
+    sources: ["VL.pdf"],
+  }));
+  const { error } = await getAdmin().rpc("import_summaries_for", { p_user: userId, p_summaries: summaries });
+  expect(error).toBeNull();
+  // Druckdialog bleibt „offen“ (kein afterprint), damit die Druckfassung geprüft werden kann
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
+  await login(page);
+  const { data: courseRow } = await getAdmin().from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+  await page.goto(`/summary?id=${courseRow!.id}`);
+  await page.getByRole("button", { name: "Als PDF" }).click();
+  await page.emulateMedia({ media: "print" });
+  const printed = page.locator("[data-testid=summary-print]");
+  await expect(printed).toBeVisible();
+  await expect(printed.locator("section > h1")).toHaveText(["Erster", "Zweiter", "Dritter"]);
+  await expect(page.getByRole("navigation", { name: "Hauptnavigation" })).toBeHidden();
+  await expect(page.locator("[data-testid=summary-text]")).toBeHidden();
+});

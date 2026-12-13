@@ -84,3 +84,45 @@ describe("renderMarkdown: Hinweiskästen und Trennlinien", () => {
     expect(renderMarkdown("a\n\n---\n\nb")).toBe("<p>a</p>\n<hr>\n<p>b</p>");
   });
 });
+
+describe("Folien in Zusammenfassungen", () => {
+  const ref = "05 Inferential data analysis II/VL05.pdf#6";
+  const path = `${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}/${"a".repeat(64)}.png`;
+  const withImage = `${body}\n\n![Folie 6: Entscheidungsbaum](${ref})\n`;
+
+  it("verlangt zu jedem Folienverweis einen Eintrag in images", () => {
+    expect(parseSummaries([summary({ markdown: withImage })]).ok).toBe(false);
+    const ok = parseSummaries([summary({ markdown: withImage, images: [{ ref, label: "Folie 6", path }] })]);
+    expect(ok.ok).toBe(true);
+    expect(ok.ok && ok.summaries[0].images[0].path).toBe(path);
+  });
+
+  it("lehnt doppelte Einträge in images ab", () => {
+    const images = [{ ref, path }, { ref, path }];
+    expect(parseSummaries([summary({ markdown: withImage, images })]).ok).toBe(false);
+  });
+
+  it("lehnt fremde Speicherpfade ab", () => {
+    const result = parseSummaries([summary({ markdown: withImage, images: [{ ref, path: "../geheim.png" }] })]);
+    expect(result.ok).toBe(false);
+  });
+
+  it("rendert bekannte Folien als Bild ohne Link und escaped die Beschriftung", () => {
+    const html = renderMarkdown(`![Baum <b>x</b>](${ref})`, {
+      images: new Map([[ref, { path, label: "Folie 6: <Baum>" }]]),
+    });
+    expect(html).toContain(`<img data-slide-path="${path}"`);
+    expect(html).not.toContain("src=");
+    expect(html).toContain("Baum &lt;b&gt;x&lt;/b&gt;"); // Beschriftung aus der Markdown-Zeile
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("Folie 6: &lt;Baum&gt;");
+  });
+
+  it("zeigt unbekannte Verweise und ungültige Pfade nur als Beschriftung", () => {
+    expect(renderMarkdown(`![Folie 6](${ref})`)).toBe('<p class="summary-slide-missing">Folie 6</p>');
+    const html = renderMarkdown(`![Folie 6](${ref})`, {
+      images: new Map([[ref, { path: "javascript:alert(1)", label: "" }]]),
+    });
+    expect(html).not.toContain("<img");
+  });
+});

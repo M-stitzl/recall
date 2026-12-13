@@ -47,7 +47,7 @@ function describe(summary: ImportSummary): string {
   const warnings: string[] = [];
   if (sections === 0) warnings.push("keine ##-Abschnitte");
   if (!/^>\s/m.test(summary.markdown)) warnings.push("keine Klausurhinweise (> …)");
-  return `${summary.course} / ${summary.scope}: ${words} Wörter, ${sections} Abschnitte, ${summary.sources.length} Quellen${
+  return `${summary.course} / ${summary.scope}: ${words} Wörter, ${sections} Abschnitte, ${summary.sources.length} Quellen, ${summary.images.length} Folien${
     warnings.length ? ` – Warnung: ${warnings.join(", ")}` : ""
   }`;
 }
@@ -57,6 +57,15 @@ const all = files.flatMap((file) => {
   for (const summary of summaries) console.log(`✓ ${file}: ${describe(summary)}`);
   return summaries;
 });
+
+const notUploaded = all.flatMap((summary) =>
+  summary.images.filter((image) => !image.path).map((image) => `${summary.scope}: ${image.ref}`),
+);
+if (mode === "import" && notUploaded.length > 0) {
+  console.error(`✗ ${notUploaded.length} Folien noch nicht hochgeladen (erst pipeline/quellen.py, dann pnpm cards:upload-images <datei> --linked):`);
+  for (const line of notUploaded) console.error(`  ${line}`);
+  process.exit(1);
+}
 
 if (mode === "import") {
   type Result = { written: number; removed: number };

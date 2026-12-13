@@ -92,6 +92,16 @@ durchgerechnet (Ergebnis per Skript nachrechnen).
    Backslashes verdoppeln).
 8. **Länge:** so kurz wie möglich, so lang wie nötig. Richtwert pro Block 800–2.500 Wörter,
    Überblick 800–1.500 Wörter.
+9. **Folien einbinden (seit 13.12.2026), sparsam:** Eine Folie gehört in die Zusammenfassung,
+   wenn sie etwas zeigt, das Text schlecht wiedergibt – Entscheidungsbaum, Prozessgrafik,
+   Framework, Diagramm mit Achsen/Verteilungen, Pfadmodell. Nicht für Textfolien, Tabellen,
+   die sich als Markdown-Tabelle schreiben lassen, oder Fotos. Richtwert: höchstens 1–2 pro
+   Thema, 3–8 pro Block. Eigene Zeile direkt nach dem Absatz, den sie illustriert:
+   `![Folie 6: Entscheidungsbaum für die Testwahl](05 Woche/VL05.pdf#6)` – Pfad wie in
+   `sources`, Nummer wie im Extrakt (`## Folie N`). Die Beschriftung sagt, was man auf der
+   Folie ablesen soll. Vorher das Folienbild ansehen (`_extrakt/…/_bilder/`). Danach
+   `pipeline/quellen.py <datei.summary.json>` (rendert und trägt `images` ein) und
+   `pnpm cards:upload-images <datei.summary.json> --linked`, erst dann importieren.
 
 ## Ausgabe
 

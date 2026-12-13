@@ -1,5 +1,5 @@
 import katex from "katex";
-import { CLOZE_PATTERN, uniqueSlug } from "@recall/schema";
+import { CLOZE_PATTERN, SLIDE_PATH_PATTERN, SUMMARY_IMAGE_LINE, uniqueSlug } from "@recall/schema";
 
 /**
  * Wandelt Kartentext in sicheres HTML um.
@@ -95,6 +95,12 @@ export function renderText(text: string, options: RenderOptions = {}): string {
 export type MarkdownOptions = {
   /** Überschriften bekommen eine id (Anker fürs Inhaltsverzeichnis, wie `summaryHeadings`). */
   anchors?: boolean;
+  /**
+   * Eingebundene Folien (`![Beschriftung](ref)` auf eigener Zeile) → Speicherpfad im Bucket „slides“.
+   * Das Bild bekommt nur `data-slide-path`; den kurzlebigen Link setzt die Seite nach dem Rendern.
+   * Unbekannte Verweise erscheinen nur als Beschriftung.
+   */
+  images?: ReadonlyMap<string, { path: string; label: string }>;
 };
 
 /**
@@ -154,6 +160,21 @@ export function renderMarkdown(markdown: string, options: MarkdownOptions = {}):
 
   for (const raw of lines) {
     const line = raw.trim();
+    const image = SUMMARY_IMAGE_LINE.exec(line);
+    if (image) {
+      flushAll();
+      const known = options.images?.get(image[2].trim());
+      // Beschriftung aus der Markdown-Zeile (aktueller als das gespeicherte label)
+      const caption = renderPlain(image[1].trim());
+      if (known && SLIDE_PATH_PATTERN.test(known.path)) {
+        html.push(
+          `<figure class="summary-slide"><img data-slide-path="${escapeHtml(known.path)}" alt="${escapeHtml(image[1].trim())}"><figcaption>${caption}</figcaption></figure>`,
+        );
+      } else {
+        html.push(`<p class="summary-slide-missing">${caption}</p>`);
+      }
+      continue;
+    }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     const bullet = /^[-*]\s+(.*)$/.exec(line);
     const numbered = /^\d+\.\s+(.*)$/.exec(line);

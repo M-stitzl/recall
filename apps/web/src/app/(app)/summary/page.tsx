@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { signedUrl } from "@/components/slide-image";
 import { summaryHeadings } from "@recall/schema";
 import { EmptyState, ErrorNote, Loading, PageHeader, formatDate } from "@/components/ui";
 import { fetchCourses, fetchSummaries } from "@/lib/data";
@@ -93,21 +94,65 @@ function useActiveHeading(slugs: string[], key: string): string | null {
 }
 
 /** Ein Abschnitt: Inhaltsverzeichnis (nur schmal), Text, ausgewertete Quellen. */
-function SummaryBody({ summary, headings }: { summary: Summary; headings: Heading[] }) {
+function SummaryBody({
+  summary,
+  headings,
+  print = false,
+}: {
+  summary: Summary;
+  headings: Heading[];
+  /** Druckfassung: ohne Inhaltsverzeichnis und ohne Anker (die Bildschirmfassung hat dieselben ids). */
+  print?: boolean;
+}) {
   // renderMarkdown escaped allen Text; die Zusammenfassung enthält kein HTML (Schema-Prüfung beim Import).
-  const html = useMemo(() => renderMarkdown(summary.markdown, { anchors: true }), [summary.markdown]);
+  const html = useMemo(
+    () =>
+      renderMarkdown(summary.markdown, {
+        anchors: !print,
+        images: new Map((summary.images ?? []).map((image) => [image.ref, image])),
+      }),
+    [summary.markdown, summary.images, print],
+  );
+  const textRef = useRef<HTMLDivElement>(null);
+
+  // Folienbilder liegen im privaten Speicher: kurzlebige Links erst nach dem Rendern setzen.
+  useEffect(() => {
+    const images = textRef.current?.querySelectorAll<HTMLImageElement>("img[data-slide-path]") ?? [];
+    let active = true;
+    images.forEach((img) => {
+      const path = img.dataset.slidePath;
+      if (!path) return;
+      signedUrl(path)
+        .then((url) => {
+          if (active) img.src = url;
+        })
+        .catch(() => {
+          if (!active) return;
+          img.closest("figure")?.classList.add("summary-slide-failed");
+          img.dispatchEvent(new Event("error"));
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [html]);
 
   return (
     <article className="min-w-0">
-      {headings.length > 2 && (
-        <details className="mb-6 border-y border-border py-3 lg:hidden" open>
+      {!print && headings.length > 2 && (
+        <details className="mb-6 border-y border-border py-3 lg:hidden print:hidden" open>
           <summary className="cursor-pointer text-sm font-semibold text-muted">Inhalt</summary>
           <div className="mt-2">
             <Toc headings={headings} />
           </div>
         </details>
       )}
-      <div className="summary-text" data-testid="summary-text" dangerouslySetInnerHTML={{ __html: html }} />
+      <div
+        ref={textRef}
+        className="summary-text"
+        data-testid={print ? undefined : "summary-text"}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
       <footer className="mt-10 max-w-[68ch] border-t border-border pt-4 text-xs text-muted break-words">
         <p>Erstellt am {formatDate(summary.generated_at)} aus {summary.sources.length} Quellen:</p>
         <ul className="mt-1 list-disc pl-5">
@@ -120,6 +165,41 @@ function SummaryBody({ summary, headings }: { summary: Summary; headings: Headin
   );
 }
 
+/** Alle Abschnitte hintereinander, nur im Druck sichtbar („Als PDF“). */
+function PrintAll({ courseName, summaries }: { courseName: string; summaries: Summary[] }) {
+  const newest = summaries.reduce((a, b) => (a.generated_at > b.generated_at ? a : b));
+  return (
+    <div className="hidden print:block" data-testid="summary-print">
+      <h1 className="text-2xl font-semibold">{courseName}</h1>
+      <p className="mt-1 text-sm">
+        Zusammenfassung · {summaries.length} Abschnitte · Stand {formatDate(newest.generated_at)}
+      </p>
+      {summaries.map((summary, index) => (
+        <section key={summary.scope} className={index === 0 ? "mt-6" : "break-before-page"}>
+          <h1 className="mb-4 text-xl font-semibold">{summary.title}</h1>
+          <SummaryBody summary={summary} headings={[]} print />
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Wartet, bis die Bilder im Container geladen sind (höchstens `timeout` ms). */
+async function imagesReady(container: Element | null, timeout = 8000): Promise<void> {
+  if (!container) return;
+  const pending = Array.from(container.querySelectorAll("img"))
+    .filter((img) => !img.closest(".summary-slide-failed"))
+    .filter((img) => !img.complete || !img.getAttribute("src"))
+    .map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          img.addEventListener("load", () => resolve(), { once: true });
+          img.addEventListener("error", () => resolve(), { once: true });
+        }),
+    );
+  await Promise.race([Promise.all(pending), new Promise((resolve) => setTimeout(resolve, timeout))]);
+}
+
 function SummaryDetail() {
   const courseId = useSearchParams().get("id") ?? "";
   const { data, error, loading, reload } = useQuery(async () => {
@@ -127,6 +207,28 @@ function SummaryDetail() {
     return { course: courses.find((c) => c.id === courseId) ?? null, summaries };
   }, courseId);
   const [selected, setSelected] = useState<string | null>(null);
+  // „Als PDF“: `printAll` hängt die Druckfassung aller Abschnitte ein und bleibt danach stehen
+  // (iOS/Safari kehren aus print() sofort zurück und drucken später); `busy` nur für den Button.
+  const [printAll, setPrintAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!busy) return;
+    let cancelled = false;
+    const done = () => setBusy(false);
+    window.addEventListener("afterprint", done);
+    const frame = requestAnimationFrame(() => {
+      void imagesReady(document.querySelector("[data-testid='summary-print']")).then(() => {
+        if (cancelled) return;
+        window.print();
+        done();
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      window.removeEventListener("afterprint", done);
+    };
+  }, [busy]);
   const current = data?.summaries.find((s) => s.scope === selected) ?? data?.summaries[0];
   const headings = useMemo(() => (current ? summaryHeadings(current.markdown) : []), [current]);
   // Kurs und Abschnitt zusammen: ein anderer Kurs mit gleichem Abschnitt rendert neuen Text.
@@ -151,19 +253,39 @@ function SummaryDetail() {
   const { course, summaries } = data;
   const choose = (scope: string) => {
     setSelected(scope);
+    setPrintAll(false); // Strg+P druckt wieder nur den gewählten Abschnitt
     window.scrollTo({ top: 0 });
   };
 
   return (
     <>
-      <PageHeader
-        title="Zusammenfassung"
-        subtitle={
-          <Link href={`/course?id=${course.id}`} className="link">
-            {course.name}
-          </Link>
-        }
-      />
+      <div className={printAll ? "print:hidden" : undefined}>
+        <PageHeader
+          title="Zusammenfassung"
+          subtitle={
+            <Link href={`/course?id=${course.id}`} className="link">
+              {course.name}
+            </Link>
+          }
+          action={
+            summaries.length > 0 && (
+              <button
+                type="button"
+                className="btn btn-sm print:hidden"
+                title="Alle Abschnitte drucken oder als PDF speichern"
+                disabled={busy}
+                onClick={() => {
+                  setPrintAll(true);
+                  setBusy(true);
+                }}
+              >
+                {busy ? "Bereitet vor …" : "Als PDF"}
+              </button>
+            )
+          }
+        />
+      </div>
+      {printAll && summaries.length > 0 && <PrintAll courseName={course.name} summaries={summaries} />}
 
       {!current ? (
         <EmptyState title="Noch keine Zusammenfassung">
@@ -171,9 +293,9 @@ function SummaryDetail() {
           „/zusammenfassung“) und kommen mit „pnpm summaries:import“ hierher.
         </EmptyState>
       ) : (
-        <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12">
+        <div className={`lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12 ${printAll ? "print:hidden" : ""}`}>
           {/* Desktop: Abschnitte und Inhaltsverzeichnis bleiben beim Lesen stehen. */}
-          <aside className="hidden lg:block" aria-label="Navigation in der Zusammenfassung">
+          <aside className="hidden lg:block print:hidden" aria-label="Navigation in der Zusammenfassung">
             <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto pb-6 pr-1">
               {summaries.length > 1 && (
                 <div
@@ -211,7 +333,7 @@ function SummaryDetail() {
 
           <div className="min-w-0">
             {summaries.length > 1 && (
-              <div className="mb-6 flex flex-wrap gap-2 lg:hidden" role="tablist" aria-label="Abschnitt wählen">
+              <div className="mb-6 flex flex-wrap gap-2 lg:hidden print:hidden" role="tablist" aria-label="Abschnitt wählen">
                 {summaries.map((summary) => (
                   <button
                     key={summary.scope}
@@ -226,6 +348,9 @@ function SummaryDetail() {
                 ))}
               </div>
             )}
+            {/* Strg+P: Kurs und Abschnitt stehen sonst nur in der ausgeblendeten Navigation */}
+            <p className="mb-1 hidden text-sm print:block">{course.name}</p>
+            <h2 className="mb-4 hidden text-xl font-semibold print:block">{current.title}</h2>
             <SummaryBody key={textKey} summary={current} headings={headings} />
           </div>
         </div>

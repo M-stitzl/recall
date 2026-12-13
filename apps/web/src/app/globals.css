@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Geräte mit Maus: Zeilenaktionen erst beim Überfahren zeigen (auf Touch-Geräten immer sichtbar). */
+@custom-variant can-hover (@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)));
+
 /*
  * Recall – Designsystem
  *
@@ -392,6 +395,27 @@ h2 {
 .summary-text th,
 .summary-text td { overflow-wrap: normal; hyphens: auto; }
 .summary-text .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
+/* Eingebundene Folie: ganze Folie, ruhig gerahmt, Beschriftung darunter */
+.summary-text .summary-slide { margin: 1.2em 0; max-width: 46rem; }
+.summary-text .summary-slide img {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-height: 6rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+.summary-text .summary-slide img:not([src]) { aspect-ratio: 4 / 3; background: var(--surface-2); }
+.summary-text .summary-slide figcaption {
+  margin-top: 0.4em;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.summary-text .summary-slide-failed img { display: none; }
+.summary-text .summary-slide-failed figcaption::after { content: " (Folie konnte nicht geladen werden)"; }
+.summary-text .summary-slide-missing { font-size: 0.8125rem; color: var(--muted); font-style: italic; }
 
 /* Ladezustand */
 .skeleton {
@@ -424,5 +448,79 @@ h2 {
   }
   .btn {
     transition: none;
+  }
+}
+
+/* Druck bzw. „Als PDF speichern“ (Zusammenfassungen): nur der Lesetext, schwarz auf weiß */
+@page {
+  margin: 16mm 15mm;
+}
+@media print {
+  /* Druck immer mit den hellen Farben, auch aus dem dunklen Modus */
+  :root {
+    --background: #f3efe6;
+    --surface: #fbf9f4;
+    --surface-2: #e9e4d8;
+    --foreground: #1c1a15;
+    --muted: #625d51;
+    --border: #d6cfbf;
+    --marker: #f2cc2e;
+    --marker-ink: #1c1a15;
+    --marker-soft: #f6e08a;
+    --shell: #1c1a15;
+    --shell-ink: #f3efe6;
+    --shell-muted: #a59e8d;
+    --again: #b3261e;
+    --hard: #a84d08;
+    --good: #1f6f3b;
+    --easy: #1d5fb8;
+    --warn-soft: #f7e7b4;
+    --warn-text: #5e4303;
+    --shadow: 0 1px 2px rgb(28 26 21 / 0.06), 0 4px 14px -6px rgb(28 26 21 / 0.14);
+    color-scheme: light;
+  }
+  /* Folien kleiner, damit sie öfter noch auf die angefangene Seite passen */
+  .summary-text .summary-slide { max-width: none; }
+  .summary-text .summary-slide img { width: auto; max-width: 100%; max-height: 8.5cm; }
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .summary-text {
+    font-size: 10.5pt;
+    line-height: 1.5;
+    color: #000;
+  }
+  .summary-text > :where(p, ul, ol, blockquote, h2, h3, h4, hr) {
+    max-width: none;
+  }
+  .summary-text h2,
+  .summary-text h3,
+  .summary-text h4 {
+    break-after: avoid;
+  }
+  .summary-text tr,
+  .summary-text blockquote,
+  .summary-text .katex-display,
+  .summary-text figure {
+    break-inside: avoid;
+  }
+  .summary-text .md-table,
+  .summary-text .katex-display {
+    overflow: visible;
+  }
+  .summary-text blockquote,
+  .summary-text th {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .summary-text a {
+    color: inherit;
+    text-decoration: none;
   }
 }

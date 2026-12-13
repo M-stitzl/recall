@@ -42,6 +42,7 @@ kurse/               Kursmaterial – lokal, NIE im Repo
 | Kurs mit neuem Kartensatz abgleichen (Probelauf, dann `--apply`) | `pnpm cards:sync "<Kurs>" <alle notes.json> --linked` |
 | Ablehnungsgründe in den Prompt zurückführen | `pnpm cards:feedback` |
 | Zusammenfassung prüfen / importieren (`--replace` entfernt weggefallene Abschnitte) | `pnpm summaries:validate <datei>` / `pnpm summaries:import <datei> --linked` |
+| Folien einer Zusammenfassung rendern und hochladen (vor dem Import) | `pipeline/.venv/Scripts/python pipeline/quellen.py <datei.summary.json>`, dann `pnpm cards:upload-images <datei.summary.json> --linked` |
 | Kursmaterial extrahieren | `pipeline/.venv/Scripts/python pipeline/recall_pipeline.py extract "kurse/<kurs>"` |
 
 Vor jedem Commit: `pnpm lint && pnpm typecheck && pnpm test`. Nach Änderungen an Lernsession,
@@ -55,8 +56,9 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
   zitierte Textabschnitte, nur im privaten Speicher.** Erlaubt sind einzelne Folien, die in einer
   Bildkarte vorkommen oder von einer Karte zitiert werden (Button „Quelle anzeigen“, immer die
   ganze Folie), sowie zitierte Abschnitte aus Lernpfad-Büchern bzw. Excel-Blättern als Markdown.
-  Nie ganze PDFs. Ablage im Bucket `slides` unter `<user_id>/…` mit Zugriffsregel „nur
-  Eigentümer“ und kurzlebigen signierten Links. Kein öffentlicher Bucket, keine öffentlichen URLs.
+  **Seit 13.12.2026 außerdem einzelne, gezielt ausgewählte Folien in Zusammenfassungen**
+  (Grafiken, die Text schlecht wiedergibt; Zeile `![Beschriftung](<Quelle>#<Folie>)`). Nie ganze
+  PDFs. Ablage im Bucket `slides` unter `<user_id>/…` mit Zugriffsregel „nur Eigentümer“ und kurzlebigen signierten Links. Kein öffentlicher Bucket, keine öffentlichen URLs.
 - **Keine Secrets im Code oder im Repo.** `.env*` ist ignoriert. Die Web-App kennt nur den
   öffentlichen Supabase-Schlüssel; der Service-Role-Schlüssel gehört ausschließlich in
   `pipeline/.env` bzw. kommt lokal aus `supabase status`.

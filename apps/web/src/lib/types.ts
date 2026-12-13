@@ -136,5 +136,7 @@ export type Summary = {
   position: number;
   markdown: string;
   sources: string[];
+  /** Eingebundene Folien (Speicherpfade im Bucket „slides“), siehe `renderMarkdown`. */
+  images: { ref: string; label: string; path: string }[];
   generated_at: string;
 };

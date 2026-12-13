@@ -239,6 +239,8 @@ export default function ReviewPage() {
         </div>
       )}
 
+      {/* Ab xl: Karte links, Aktionen rechts daneben (stehen beim Scrollen) */}
+      <div className={mode === "edit" ? undefined : "xl:grid xl:grid-cols-[minmax(0,1fr)_16rem] xl:items-start xl:gap-6"}>
       <article className="sheet p-5 md:p-8" data-testid="draft-note">
         <div className="mb-4 flex flex-wrap items-center gap-2 text-xs text-muted">
           <span className="font-medium text-foreground">{note.courses?.name}</span>
@@ -323,8 +325,9 @@ export default function ReviewPage() {
         )}
       </article>
 
+      <div className="xl:sticky xl:top-20">
       {mode === "reject" && (
-        <div className="sheet mt-3 p-4">
+        <div className="sheet mt-3 p-4 xl:mt-0">
           <p className="label">Warum verwerfen?</p>
           <div className="flex flex-col gap-2">
             {REJECT_REASONS.map((text, index) => (
@@ -371,7 +374,7 @@ export default function ReviewPage() {
       )}
 
       {mode === "view" && (
-        <div className="sticky bottom-20 mt-4 grid grid-cols-3 gap-2 md:bottom-4">
+        <div className="sticky bottom-20 mt-4 grid grid-cols-3 gap-2 md:bottom-4 xl:static xl:mt-0 xl:grid-cols-1">
           <button type="button" className="btn btn-primary h-14" disabled={busy} onClick={approve}>
             Annehmen <kbd className="max-md:hidden">A</kbd>
           </button>
@@ -391,6 +394,8 @@ export default function ReviewPage() {
           </button>
         </div>
       )}
+      </div>
+      </div>
     </>
   );
 }

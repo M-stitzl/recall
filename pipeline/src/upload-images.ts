@@ -7,6 +7,7 @@ import { cliPath, findUserId, parseTarget, supabase } from "./supabase-cli";
  * Lädt Dateien von Karten in den privaten Speicher und trägt die Speicherpfade ein:
  *  - Folienbilder von Bildkarten (`image` → `image_path`)
  *  - Quellenansichten (`source_view.items[].file` → `.path`): zitierte Folien und Textabschnitte
+ *  - Folien in Zusammenfassungen (`*.summary.json`: `images[].file` → `.path`)
  *
  *   pnpm cards:upload-images <notes.json> [weitere …] --linked   (Cloud, über dein CLI-Login)
  *   pnpm cards:upload-images <notes.json> [weitere …] --local    (lokale Datenbank)
@@ -16,6 +17,9 @@ import { cliPath, findUserId, parseTarget, supabase } from "./supabase-cli";
 
 type SourceItem = { kind: "image" | "text"; label: string; file?: string; path?: string };
 type Note = {
+  /** Gesetzt bei Zusammenfassungen (`*.summary.json`). */
+  markdown?: string;
+  images?: { file?: string; path?: string }[];
   format?: string;
   image?: string;
   image_path?: string;
@@ -61,10 +65,18 @@ function upload(local: string): string {
   userId ??= findUserId(target);
   const hash = createHash("sha256").update(readFileSync(local)).digest("hex");
   const remote = `${userId}/${hash}${extension}`;
-  supabase(["storage", "cp", cliPath(local), `ss:///slides/${remote}`, `--${target}`, "--experimental", "--content-type", contentType]);
+  try {
+    supabase(["storage", "cp", cliPath(local), `ss:///slides/${remote}`, `--${target}`, "--experimental", "--content-type", contentType]);
+    uploads += 1;
+    console.log(`↑ ${path.basename(local)}`);
+  } catch (error) {
+    // Der Pfad ist der Inhalts-Hash: liegt er schon dort (z. B. als Quelle einer Karte), ist es dieselbe Datei.
+    const { stdout, stderr, message } = error as { stdout?: unknown; stderr?: unknown; message?: unknown };
+    const output = `${String(stdout ?? "")}${String(stderr ?? "")}${String(message ?? "")}`;
+    if (!output.includes("KeyAlreadyExists")) throw error;
+    console.log(`= ${path.basename(local)} (schon vorhanden)`);
+  }
   uploaded.set(local, remote);
-  uploads += 1;
-  console.log(`↑ ${path.basename(local)}`);
   return remote;
 }
 
@@ -79,7 +91,7 @@ for (const file of files) {
       note.image_path = upload(resolve(note.image));
       changed += 1;
     }
-    for (const item of note.source_view?.items ?? []) {
+    for (const item of [...(note.source_view?.items ?? []), ...(note.images ?? [])]) {
       if (item.file && !item.path) {
         item.path = upload(resolve(item.file));
         changed += 1;

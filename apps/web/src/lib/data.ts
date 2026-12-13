@@ -100,7 +100,7 @@ export async function fetchSummaries(courseId: string): Promise<Summary[]> {
   return unwrap(
     await getSupabase()
       .from("summaries")
-      .select("id, course_id, scope, title, position, markdown, sources, generated_at")
+      .select("id, course_id, scope, title, position, markdown, sources, images, generated_at")
       .eq("course_id", courseId)
       .order("position")
       .order("scope"),

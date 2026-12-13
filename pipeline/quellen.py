@@ -11,10 +11,16 @@ Für jede Note wird `source_ref` gelesen und `source_view` in die notes-Datei ge
   - Excel-Quelle               → der Abschnitt des Blatts aus dem Extrakt als Text.
 Bilder und Texte landen in kurse/<Kurs>/_quellen/. Danach hochladen mit
 `pnpm cards:upload-images <notes.json> --linked` (lädt Bildkarten und Quellen hoch).
+
+Zusammenfassungen (`*.summary.json`, liegen in kurse/<Kurs>/_zusammenfassung/):
+    pipeline/.venv/Scripts/python pipeline/quellen.py "kurse/<Kurs>/_zusammenfassung/zusammenfassung.summary.json"
+Jede Markdown-Zeile `![Beschriftung](<Quelle>#<Folie>)` wird als ganze Folie gerendert und in
+`images` eingetragen ({ref, label, file}); hochladen ebenfalls mit `pnpm cards:upload-images`.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -140,6 +146,52 @@ def views_for(note: dict, course_dir: Path, notes_dir: Path, sources: dict[str, 
     return items
 
 
+IMAGE_LINE = re.compile(r"^!\[([^\]\n]{1,200})\]\(([^()\n]+)#(\d{1,4})\)$")
+
+
+def summary_images(path: Path) -> None:
+    """Rendert die in Zusammenfassungen eingebundenen Folien und trägt sie in `images` ein."""
+    course_dir = path.resolve().parent.parent
+    out_dir = course_dir / "_quellen"
+    out_dir.mkdir(exist_ok=True)
+    summaries = json.loads(path.read_text(encoding="utf-8"))
+    rel = lambda p: Path("..", p.relative_to(course_dir)).as_posix()  # noqa: E731
+    total = 0
+    for summary in summaries:
+        old = {item.get("ref"): item for item in summary.get("images") or []}
+        images: list[dict] = []
+        for line in summary["markdown"].replace("\r\n", "\n").split("\n"):
+            match = IMAGE_LINE.match(line.strip())
+            if not match:
+                continue
+            # ref genau wie im Markdown (wie summaryImageRefs in packages/schema), Seite als Zahl
+            label, source, number = match.group(1).strip(), match.group(2).strip(), int(match.group(3))
+            ref = f"{match.group(2)}#{match.group(3)}".strip()
+            if any(item["ref"] == ref for item in images):
+                continue
+            pdf = course_dir / source
+            if pdf.suffix.lower() != ".pdf" or not pdf.exists():
+                raise SystemExit(f"{summary['scope']}: Quelle nicht gefunden oder kein PDF: {source}")
+            page = printed_numbers(pdf).get(number)
+            if not page:
+                raise SystemExit(f"{summary['scope']}: Folie {number} nicht in {source}")
+            item = {"ref": ref, "label": label, "file": rel(render(pdf, page, out_dir))}
+            # Hochgeladenen Pfad nur behalten, wenn der Inhalt gleich ist (Pfad = Inhalts-Hash).
+            previous = old.get(ref)
+            digest = hashlib.sha256((path.parent / item["file"]).resolve().read_bytes()).hexdigest()
+            if previous and previous.get("path") and digest in previous["path"]:
+                item["path"] = previous["path"]
+            images.append(item)
+        if images:
+            summary["images"] = images
+        else:
+            summary.pop("images", None)
+        total += len(images)
+        print(f"  {summary['scope']}: {len(images)} Folien")
+    path.write_text(json.dumps(summaries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"{path.name}: {total} Folien eingebunden")
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -147,6 +199,9 @@ def main() -> None:
         raise SystemExit(__doc__)
 
     for arg in sys.argv[1:]:
+        if arg.endswith(".summary.json"):
+            summary_images(Path(arg))
+            continue
         notes_path = Path(arg).resolve()
         notes_dir = notes_path.parent
         course_dir = notes_dir.parent

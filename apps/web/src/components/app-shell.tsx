@@ -50,7 +50,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const focusMode = pathname.startsWith("/study");
   // Lesetexte mit Seitenleiste bekommen am großen Bildschirm mehr Breite. Die Kopfzeile hat überall
   // dieselbe Breite, damit die Navigation beim Seitenwechsel nicht springt.
-  const width = pathname.startsWith("/summary") ? "max-w-3xl lg:max-w-5xl" : "max-w-3xl";
+  const width = pathname.startsWith("/summary")
+    ? "max-w-3xl lg:max-w-5xl"
+    : pathname.startsWith("/review")
+      ? "max-w-3xl xl:max-w-5xl"
+      : "max-w-3xl";
   const mainClass = `mx-auto w-full ${width} flex-1 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-6 md:pt-8 ${
     focusMode ? "pb-4" : "pb-28 md:pb-12"
   }`;
@@ -58,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-1 flex-col">
       {!focusMode && (
-        <header className="sticky top-0 z-10 hidden bg-shell text-shell-ink md:block">
+        <header className="sticky top-0 z-10 hidden bg-shell text-shell-ink md:block print:hidden">
           <nav className={`mx-auto flex max-w-3xl lg:max-w-5xl items-stretch gap-1 px-6`} aria-label="Hauptnavigation">
             <Link href="/" className="mr-6 flex items-center text-base font-semibold tracking-[-0.01em]">
               Recall
@@ -88,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {!focusMode && (
         <nav
           aria-label="Hauptnavigation"
-          className="fixed inset-x-0 bottom-0 z-10 bg-shell pb-[env(safe-area-inset-bottom)] text-shell-ink md:hidden"
+          className="fixed inset-x-0 bottom-0 z-10 bg-shell pb-[env(safe-area-inset-bottom)] text-shell-ink md:hidden print:hidden"
         >
           <ul className="mx-auto flex max-w-lg">
             {NAV.map((item) => {

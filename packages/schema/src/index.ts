@@ -294,6 +294,34 @@ export const SUMMARY_MAX_CHARS = 200_000;
 /** Abschnittsschlüssel: klein, Ziffern und Bindestriche, z. B. „00-kurs“ oder „04-investment-process-i“. */
 export const SUMMARY_SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,79}$/;
 
+/** Höchstzahl eingebundener Folien je Abschnitt (wie die Prüfung in der Datenbank). */
+export const SUMMARY_MAX_IMAGES = 40;
+
+/** Folienverweis im Markdown: eine eigene Zeile `![Beschriftung](Ordner/Datei.pdf#12)`. */
+export const SUMMARY_IMAGE_LINE = /^!\[([^\]\n]{1,200})\]\(([^()\n]+#\d{1,4})\)$/;
+
+/** Speicherpfad eines hochgeladenen Bildes: <user_id>/<sha256>.<endung> im Bucket „slides“. */
+export const SLIDE_PATH_PATTERN = /^[0-9a-f-]{36}\/[0-9a-f]{64}\.(png|jpe?g|webp)$/;
+
+export const summaryImageSchema = z.object({
+  ref: z.string().trim().regex(/^[^()\n]+#\d{1,4}$/, "ref: „<Quelle>#<Folie>“, z. B. „05 Woche/VL05.pdf#6“"),
+  label: z.string().trim().max(200).default(""),
+  file: z.string().trim().min(1).optional(),
+  path: z.string().trim().regex(SLIDE_PATH_PATTERN, "path: <user_id>/<sha256>.png").optional(),
+});
+
+export type SummaryImage = z.infer<typeof summaryImageSchema>;
+
+/** Alle Folienverweise eines Markdown-Texts (Zeilen der Form `![Beschriftung](ref)`). */
+export function summaryImageRefs(markdown: string): { label: string; ref: string }[] {
+  return markdown
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => SUMMARY_IMAGE_LINE.exec(line.trim()))
+    .filter((match): match is RegExpExecArray => match !== null)
+    .map((match) => ({ label: match[1].trim(), ref: match[2].trim() }));
+}
+
 export const importSummarySchema = z
   .object({
     course: z.string().trim().min(1, "Kursname fehlt"),
@@ -310,10 +338,28 @@ export const importSummarySchema = z
       .max(SUMMARY_MAX_CHARS, `Zusammenfassung zu lang (höchstens ${SUMMARY_MAX_CHARS} Zeichen)`),
     /** Ausgewertete Quellen (Dateipfade relativ zum Kursordner). */
     sources: z.array(z.string().trim().min(1)).min(1, "Mindestens eine Quelle angeben"),
+    /**
+     * Eingebundene Folien: das Markdown verweist mit einer eigenen Zeile `![Beschriftung](<ref>)`
+     * darauf. `file` ist das lokal erzeugte Bild (pipeline/quellen.py), `path` der Speicherpfad
+     * nach dem Hochladen (`pnpm cards:upload-images`).
+     */
+    images: z.array(summaryImageSchema).max(SUMMARY_MAX_IMAGES, `Höchstens ${SUMMARY_MAX_IMAGES} Folien je Abschnitt`).default([]),
   })
   .superRefine((summary, ctx) => {
     if (/<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i.test(summary.markdown)) {
       ctx.addIssue({ code: "custom", path: ["markdown"], message: "Kein HTML im Markdown – nur Markdown-Syntax" });
+    }
+    const known = new Set<string>();
+    summary.images.forEach((image, index) => {
+      if (known.has(image.ref)) {
+        ctx.addIssue({ code: "custom", path: ["images", index, "ref"], message: `Folie „${image.ref}“ doppelt in images` });
+      }
+      known.add(image.ref);
+    });
+    for (const ref of summaryImageRefs(summary.markdown)) {
+      if (!known.has(ref.ref)) {
+        ctx.addIssue({ code: "custom", path: ["markdown"], message: `Folie „${ref.ref}“ fehlt in images` });
+      }
     }
   });
 

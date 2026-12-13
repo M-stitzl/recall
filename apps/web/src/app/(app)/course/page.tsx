@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { CourseForm } from "@/components/course-form";
 import { EMPTY_NOTE, NoteForm } from "@/components/note-form";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, formatDate } from "@/components/ui";
@@ -50,6 +50,21 @@ function CourseDetail() {
   const [filter, setFilter] = useState<NoteStatus | "all">("all");
   const [search, setSearch] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+
+  // Taste „/“ springt in die Suche (außer beim Tippen in einem Feld)
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.isComposing || !searchInput.current) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.isContentEditable || target?.closest("input, textarea, select, dialog, [role='dialog']")) return;
+      event.preventDefault();
+      searchInput.current.focus();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   if (loading) return <Loading />;
   if (error || !data) return <ErrorNote message={error ?? "Unbekannter Fehler"} onRetry={reload} />;
@@ -185,9 +200,12 @@ function CourseDetail() {
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      {/* Suche und Filter bleiben am Desktop beim Scrollen oben stehen */}
+      <div className="z-[5] mb-3 flex flex-wrap items-center gap-2 bg-background/95 backdrop-blur md:sticky md:top-12 md:-mx-2 md:px-2 md:py-2">
         <input
+          ref={searchInput}
           className="field w-full sm:max-w-xs"
+          title="Suchen (Taste /)"
           type="search"
           placeholder="Suchen …"
           aria-label="Karten durchsuchen"
@@ -220,7 +238,7 @@ function CourseDetail() {
       ) : (
         <ul className="rows border-y border-border">
           {visible.map((note) => (
-            <li key={note.id} className="py-4">
+            <li key={note.id} className="group py-4 md:py-3">
               <p className="max-w-prose">{plainPreview(note.front, 220)}</p>
               {note.back.trim() && (
                 <p className="mt-1 text-sm text-muted">{plainPreview(note.back, 160)}</p>
@@ -234,7 +252,7 @@ function CourseDetail() {
                 {note.status === "rejected" && note.reject_reason && (
                   <span className="text-xs text-muted">Grund: {note.reject_reason}</span>
                 )}
-                <span className="ml-auto flex gap-1">
+                <span className="ml-auto flex gap-1 transition-opacity duration-150 can-hover:opacity-0 can-hover:group-hover:opacity-100 can-hover:group-focus-within:opacity-100">
                   <button
                     type="button"
                     className="btn btn-sm"
