@@ -88,6 +88,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
   scrollbar-color: var(--border) transparent;
 }
 
@@ -379,6 +380,9 @@ h2 {
 .summary-text th,
 .summary-text td { border: 1px solid var(--border); padding: 0.4em 0.65em; text-align: left; vertical-align: top; }
 .summary-text th { background: var(--surface-2); font-weight: 600; }
+/* In Tabellen lieber trennen als mitten im Wort umbrechen; zu breite Tabellen scrollen. */
+.summary-text th,
+.summary-text td { overflow-wrap: normal; hyphens: auto; }
 .summary-text .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }
 
 /* Ladezustand */

@@ -17,7 +17,7 @@ function SummaryBody({ summary }: { summary: Summary }) {
   const headings = useMemo(() => summaryHeadings(summary.markdown), [summary.markdown]);
 
   return (
-    <article>
+    <article className="min-w-0">
       {headings.length > 2 && (
         <details className="mb-6 border-y border-border py-3" open>
           <summary className="cursor-pointer text-sm font-semibold text-muted">Inhalt</summary>
@@ -33,7 +33,7 @@ function SummaryBody({ summary }: { summary: Summary }) {
         </details>
       )}
       <div className="summary-text" data-testid="summary-text" dangerouslySetInnerHTML={{ __html: html }} />
-      <footer className="mt-10 border-t border-border pt-4 text-xs text-muted">
+      <footer className="mt-10 border-t border-border pt-4 text-xs text-muted break-words">
         <p>Erstellt am {formatDate(summary.generated_at)} aus {summary.sources.length} Quellen:</p>
         <ul className="mt-1 list-disc pl-5">
           {summary.sources.map((source) => (

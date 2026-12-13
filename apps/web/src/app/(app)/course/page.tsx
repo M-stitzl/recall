@@ -88,7 +88,7 @@ function CourseDetail() {
         title={course.name}
         subtitle={`${course.semester ?? "Kein Semester"} · Klausur ${formatDate(course.exam_date)}`}
         action={
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link href={`/summary?id=${course.id}`} className="btn btn-sm">
               Zusammenfassung
             </Link>
