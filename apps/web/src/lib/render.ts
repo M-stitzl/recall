@@ -1,5 +1,5 @@
 import katex from "katex";
-import { CLOZE_PATTERN, SLIDE_PATH_PATTERN, SUMMARY_IMAGE_LINE, uniqueSlug } from "@recall/schema";
+import { SLIDE_PATH_PATTERN, SUMMARY_IMAGE_LINE, replaceClozes, uniqueSlug } from "@recall/schema";
 
 /**
  * Wandelt Kartentext in sicheres HTML um.
@@ -64,8 +64,7 @@ type Protected = { text: string; restore: (html: string) => string };
 /** Schützt Lücken per Platzhalter, damit Formeln innerhalb und außerhalb getrennt rendern. */
 function protectClozes(text: string, options: RenderOptions): Protected {
   const slots: string[] = [];
-  const replaced = text.replace(CLOZE_PATTERN, (_all, num: string, answer: string, hint?: string) => {
-    const ordinal = Number(num);
+  const replaced = replaceClozes(text, ({ ordinal, answer, hint }) => {
     const asked = options.clozeOrdinal !== undefined && ordinal === options.clozeOrdinal;
     let html: string;
     if (options.highlightAll) {
@@ -87,8 +86,32 @@ function protectClozes(text: string, options: RenderOptions): Protected {
   };
 }
 
+/** Hinweistext für \text{…}: ohne Zeichen, die LaTeX stören. */
+function latexText(text: string): string {
+  return text.replace(/[\\{}$&#%^_~]/g, "");
+}
+
+/**
+ * Lücken innerhalb einer Formel ($\alpha = {{c1::\frac{…}{…}}}$) direkt in LaTeX übersetzen –
+ * ein HTML-Platzhalter würde die Formel zerreißen.
+ */
+function clozesInMath(text: string, options: RenderOptions): string {
+  return text.replace(MATH_PATTERN, (all: string, display?: string, inline?: string) => {
+    const source = display ?? inline ?? "";
+    if (!source.includes("{{c")) return all;
+    const replaced = replaceClozes(source, ({ ordinal, answer, hint }) => {
+      const asked = options.clozeOrdinal !== undefined && ordinal === options.clozeOrdinal;
+      if (asked && !options.revealed && !options.highlightAll) {
+        return `\\boxed{\\text{${hint ? latexText(hint) : "…"}}}`;
+      }
+      return asked || options.highlightAll ? `\\boxed{${answer}}` : `{${answer}}`;
+    });
+    return display !== undefined ? `$$${replaced}$$` : `$${replaced}$`;
+  });
+}
+
 export function renderText(text: string, options: RenderOptions = {}): string {
-  const guarded = protectClozes(text, options);
+  const guarded = protectClozes(clozesInMath(text, options), options);
   return guarded.restore(renderPlain(guarded.text));
 }
 
@@ -227,8 +250,7 @@ export function renderMarkdown(markdown: string, options: MarkdownOptions = {}):
 
 /** Reiner Text ohne Markup – für Listen und Vorschauen. */
 export function plainPreview(text: string, maxLength = 140): string {
-  const flat = text
-    .replace(CLOZE_PATTERN, (_all, _num: string, answer: string) => answer)
+  const flat = replaceClozes(text, (cloze) => cloze.answer)
     .replace(/\s+/g, " ")
     .trim();
   return flat.length > maxLength ? `${flat.slice(0, maxLength - 1)}…` : flat;

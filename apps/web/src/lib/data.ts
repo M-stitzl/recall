@@ -124,6 +124,10 @@ export async function countSummaries(courseId: string): Promise<number> {
   return count ?? 0;
 }
 
+export async function fetchNote(id: string): Promise<Note> {
+  return unwrap(await getSupabase().from("notes").select(NOTE_COLUMNS).eq("id", id).single()) as Note;
+}
+
 export async function fetchCourseNotes(courseId: string): Promise<Note[]> {
   return unwrap(
     await getSupabase()

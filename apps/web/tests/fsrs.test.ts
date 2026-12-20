@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  MAXIMUM_INTERVAL_DAYS,
   createScheduler,
   formatInterval,
   previewCard,
@@ -11,7 +12,11 @@ import type { Grade } from "@/lib/types";
 
 /**
  * Referenzwerte: FSRS-6 mit Standardparametern, Zielretention 90 %, ohne Fuzz.
- * Lernschritte 1 Min / 10 Min, Relearning 10 Min (Standard von ts-fsrs, wie Anki).
+ * Lernschritte 1 Min / 10 Min (Standard von ts-fsrs, wie Anki).
+ * Bewusst geändert am 20.12.2026 (Wunsch des Nutzers, Klausur in gut einem Monat):
+ *  - Höchstintervall 14 Tage (MAXIMUM_INTERVAL_DAYS),
+ *  - „Nochmal“ bei Wiederholungen setzt die Karte zurück auf die Lernschritte (statt Relearning 10 Min),
+ *  - Fuzz standardmäßig aus.
  * Schlägt einer dieser Tests fehl, hat sich das Scheduling geändert – z. B. durch
  * ein Bibliotheks-Update, Zeitzonen- oder Rundungsfehler.
  */
@@ -72,22 +77,40 @@ describe("FSRS-6 Referenzintervalle", () => {
   });
 
   it("liefert für eine feste Bewertungsfolge feste Intervalle", () => {
-    const history = replay([3, 3, 3, 1, 3]);
+    const history = replay([3, 3, 3, 1, 3, 3, 3, 3, 3]);
 
     expect(history.map((c) => c.due)).toEqual([
       "2026-01-01T00:10:00.000Z", // Good: Lernschritt 10 Min
       "2026-01-03T00:10:00.000Z", // Good: Abschluss, 2 Tage
       "2026-01-14T00:10:00.000Z", // Good: 11 Tage
-      "2026-01-14T00:20:00.000Z", // Again: Relearning 10 Min
-      "2026-01-16T00:20:00.000Z", // Good: 2 Tage
+      "2026-01-14T00:11:00.000Z", // Again: zurück auf den ersten Lernschritt, 1 Min
+      "2026-01-14T00:21:00.000Z", // Good: zweiter Lernschritt, 10 Min
+      "2026-01-15T00:21:00.000Z", // Good: Abschluss, 1 Tag
+      "2026-01-17T00:21:00.000Z", // Good: 2 Tage
+      "2026-01-24T00:21:00.000Z", // Good: 7 Tage
+      "2026-02-07T00:21:00.000Z", // Good: 14 Tage (gedeckelt, FSRS wollte länger)
     ]);
-    expect(history.map((c) => c.state)).toEqual([1, 2, 2, 3, 2]);
-    expect(history.map((c) => c.scheduled_days)).toEqual([0, 2, 11, 0, 2]);
-    expect(history.map((c) => c.reps)).toEqual([1, 2, 3, 4, 5]);
-    expect(history.map((c) => c.lapses)).toEqual([0, 0, 0, 1, 1]);
+    expect(history.map((c) => c.state)).toEqual([1, 2, 2, 1, 1, 2, 2, 2, 2]);
+    expect(history.map((c) => c.scheduled_days)).toEqual([0, 2, 11, 0, 0, 1, 2, 7, 14]);
+    expect(history.map((c) => c.reps)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(history.map((c) => c.lapses)).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1]);
     expect(history[2].stability).toBeCloseTo(10.97104786, 6);
-    expect(history[3].stability).toBeCloseTo(1.5390125, 6);
-    expect(history[3].difficulty).toBeCloseTo(7.38997579, 6);
+    expect(history[3].stability).toBeCloseTo(0.212, 6);
+    expect(history[8].stability).toBeGreaterThan(MAXIMUM_INTERVAL_DAYS);
+  });
+
+  it("plant nie länger als 14 Tage", () => {
+    const history = replay([4, 4, 4, 4, 4, 4]);
+    for (const card of history) expect(card.scheduled_days).toBeLessThanOrEqual(MAXIMUM_INTERVAL_DAYS);
+    expect(history.at(-1)?.scheduled_days).toBe(MAXIMUM_INTERVAL_DAYS);
+  });
+
+  it("zeigt für „Nochmal“ bei einer Wiederholung den ersten Lernschritt", () => {
+    const [, , review] = replay([3, 3, 3]);
+    const now = new Date(review.due);
+    const preview = previewCard(scheduler, review, now);
+    expect(Date.parse(preview[1].due) - now.getTime()).toBe(60_000);
+    expect(preview[1]).toEqual(rateCard(scheduler, review, 1, now));
   });
 
   it("merkt sich den Bewertungszeitpunkt als last_review", () => {
@@ -129,6 +152,7 @@ describe("formatInterval", () => {
   it.each([
     [30_000, "< 1 Min"],
     [10 * MIN, "10 Min"],
+    [5.5 * MIN, "5,5 Min"],
     [3 * 60 * MIN, "3 Std"],
     [1 * DAY, "1 Tag"],
     [4 * DAY, "4 Tage"],

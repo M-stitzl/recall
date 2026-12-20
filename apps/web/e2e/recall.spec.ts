@@ -50,6 +50,8 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   page.on("requestfailed", (request) => console.log("Request fehlgeschlagen", request.url(), request.failure()?.errorText));
   page.on("pageerror", (error) => console.log("Seitenfehler", error.message));
 
+  // Steuerbare Uhr: Lernschritte warten wirklich ihre Minuten ab, der Test spult vor.
+  await page.clock.install();
   await login(page);
 
   // --- Import -------------------------------------------------------------
@@ -125,8 +127,15 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   for (let step = 0; step < 80; step++) {
     const done = page.getByText("Geschafft");
     const show = page.getByRole("button", { name: "Antwort zeigen" });
-    await expect(done.or(show)).toBeVisible();
+    const waiting = page.getByTestId("study-waiting");
+    await expect(done.or(show).or(waiting)).toBeVisible();
     if (await done.isVisible()) break;
+    if (await waiting.isVisible()) {
+      // Nur noch Lernkarten mit späterem Termin: keine wird vorgezogen.
+      await expect(waiting).toContainText("Kurze Pause");
+      await page.clock.fastForward("11:00");
+      continue;
+    }
 
     const isCloze = (await card.locator(".cloze-hidden").count()) > 0;
     await expect(page.getByTestId("answer")).toHaveCount(0);
@@ -479,6 +488,7 @@ test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async
   // Rechnung: Schritte einzeln, danach das Ergebnis und die Bewertung.
   await page.goto(`/study?course=${courseId("E2E Rechnung")}`);
   await expect(page.getByTestId("steps")).toHaveCount(0);
+  await page.getByTestId("own-answer").fill("0,6 und 0,4");
   await page.getByTestId("next-step").click();
   await expect(page.getByTestId("steps").locator("li")).toHaveCount(1);
   await expect(page.getByTestId("answer")).toHaveCount(0);
@@ -488,6 +498,24 @@ test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async
   await page.getByTestId("next-step").click();
   await expect(page.getByTestId("answer")).toContainText("D/V = 0.4");
   await expect(page.getByTestId("grade-3")).toBeVisible();
+  // Eigene Antwort steht zum Vergleich da; die Quellenangabe als Text nicht mehr.
+  await expect(page.getByTestId("own-answer-shown")).toContainText("0,6 und 0,4");
+  await expect(page.getByTestId("study-card")).not.toContainText("Folie 4");
+
+  // Bearbeiten während des Lernens: Änderung erscheint sofort und landet in der Note.
+  await page.getByTestId("card-edit").click();
+  await page.getByTestId("edit-panel").getByLabel(/Rückseite/).fill("D/V = 0.40 (40 %)");
+  await page.getByTestId("edit-panel").getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByTestId("edit-panel")).toHaveCount(0);
+  await expect(page.getByTestId("answer")).toContainText("D/V = 0.40 (40 %)");
+  const { data: edited } = await admin.from("notes").select("back").eq("user_id", userId).eq("front", "E = 600, D = 400. Weights?").single();
+  expect(edited?.back).toBe("D/V = 0.40 (40 %)");
+
+  // Pausieren: Karte verlässt die Session ohne Bewertung.
+  await page.getByTestId("card-suspend").click();
+  await expect(page.getByText("Nichts mehr fällig.")).toBeVisible();
+  expect(await count("notes", { status: "suspended" })).toBe(1);
+  expect(await count("review_logs")).toBe(0);
 
   // Falle: erst urteilen, dann Auflösung mit Rückmeldung.
   await page.goto(`/study?course=${courseId("E2E Falle")}`);
@@ -702,7 +730,7 @@ test("Kapitelpfad: Vortest → Lesen → leeres Blatt → Kapitelkarten → Aufg
   expect(await count("notes", { status: "approved" })).toBe(2); // Kapitel 2 bleibt Entwurf
   await page.getByRole("link", { name: "Zurück zum Kapitel" }).click();
   await page.getByTestId("step-karten").getByRole("link", { name: "Kapitelkarten lernen" }).click();
-  await expect(page.getByText(/Kapitelfrage VL01\.pdf/)).toBeVisible();
+  await expect(page.getByTestId("study-card")).toContainText(/Kapitelfrage VL01\.pdf/);
   await page.getByRole("link", { name: "Session beenden" }).click();
   await page.getByTestId("step-karten").getByRole("button", { name: "Erledigt" }).click();
 

@@ -6,10 +6,11 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CardText } from "@/components/card-text";
 import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { SlideImage, prefetchSlide } from "@/components/slide-image";
+import { NoteForm } from "@/components/note-form";
 import { SourceViewer } from "@/components/source-viewer";
 import { StackStrip } from "@/components/stack-strip";
 import { ErrorNote, Icon, Loading } from "@/components/ui";
-import { fetchStudyData } from "@/lib/data";
+import { fetchNote, fetchStudyData, updateNote, type NoteContent } from "@/lib/data";
 import {
   GRADES,
   GRADE_LABELS,
@@ -22,7 +23,7 @@ import {
 } from "@/lib/fsrs";
 import { errorMessage } from "@/lib/hooks";
 import { enqueueReview, flushOutbox, pendingReviews } from "@/lib/outbox";
-import { buildQueue, countQueue, pickNext, requeue } from "@/lib/queue";
+import { buildQueue, countQueue, nextLearningDue, pickNext, requeue } from "@/lib/queue";
 import { getSupabase } from "@/lib/supabase";
 import type { Grade, StudyCard } from "@/lib/types";
 
@@ -63,7 +64,28 @@ function StudySession() {
   const [stepsShown, setStepsShown] = useState(0);
   const [judged, setJudged] = useState<boolean | null>(null);
   const [pending, setPending] = useState(0);
+  // Optionale eigene Antwort, vor dem Aufdecken getippt.
+  const [typed, setTyped] = useState("");
+  // Bearbeiten nach dem Aufdecken: geladene Note (null = Formular zu).
+  const [editing, setEditing] = useState<{ id: string; content: NoteContent } | null>(null);
+  const [cardAction, setCardAction] = useState<{ busy: boolean; error: string | null }>({
+    busy: false,
+    error: null,
+  });
+  // Uhr für die Wartezeit, wenn nur noch Lernkarten mit späterem Termin übrig sind.
+  const [clock, setClock] = useState(() => Date.now());
   const shownAt = useRef(0);
+
+  /** Zustand für die nächste Karte zurücksetzen. */
+  const resetCard = useCallback(() => {
+    shownAt.current = performance.now();
+    setAnswer(null);
+    setStepsShown(0);
+    setJudged(null);
+    setTyped("");
+    setEditing(null);
+    setCardAction({ busy: false, error: null });
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -93,15 +115,12 @@ function StudySession() {
         },
         now,
       );
-      shownAt.current = performance.now();
-      setAnswer(null);
-      setStepsShown(0);
-      setJudged(null);
+      resetCard();
       setSession({ scheduler, queue, current: pickNext(queue, now), done: 0 });
     } catch (loadError) {
       setError(errorMessage(loadError));
     }
-  }, [courseId, chapter]);
+  }, [courseId, chapter, resetCard]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- einmaliges Laden beim Öffnen der Session
@@ -156,10 +175,7 @@ function StudySession() {
       const queue = requeue(session.queue, updated, now);
       // Folienbilder der nächsten Karten schon anfordern, damit sie ohne Wartezeit erscheinen.
       queue.slice(0, 3).forEach((item) => prefetchSlide(item.image_path));
-      shownAt.current = performance.now();
-      setAnswer(null);
-      setStepsShown(0);
-      setJudged(null);
+      resetCard();
       setSession({
         scheduler: session.scheduler,
         queue,
@@ -167,12 +183,98 @@ function StudySession() {
         done: session.done + 1,
       });
     },
-    [session, revealed],
+    [session, revealed, resetCard],
   );
+
+  /** Pausiert die Note der aktuellen Karte: alle ihre Karten verlassen die Session, ohne Bewertung. */
+  const suspend = useCallback(async () => {
+    if (!session?.current) return;
+    const noteId = session.current.note_id;
+    setCardAction({ busy: true, error: null });
+    try {
+      await updateNote(noteId, { status: "suspended" });
+      const queue = session.queue.filter((c) => c.note_id !== noteId);
+      resetCard();
+      setSession({ ...session, queue, current: pickNext(queue, new Date()) });
+    } catch (suspendError) {
+      setCardAction({ busy: false, error: errorMessage(suspendError) });
+    }
+  }, [session, resetCard]);
+
+  const startEdit = useCallback(async () => {
+    if (!session?.current) return;
+    setCardAction({ busy: true, error: null });
+    try {
+      const note = await fetchNote(session.current.note_id);
+      setEditing({
+        id: note.id,
+        content: {
+          type: note.type,
+          front: note.front,
+          back: note.back,
+          extra: note.extra,
+          source_ref: note.source_ref,
+          tags: note.tags,
+          priority: note.priority,
+          relevance: note.relevance,
+        },
+      });
+      setCardAction({ busy: false, error: null });
+    } catch (editError) {
+      setCardAction({ busy: false, error: errorMessage(editError) });
+    }
+  }, [session]);
+
+  /** Speichert die Änderung und übernimmt sie in alle Karten dieser Note in der Session. */
+  const saveEdit = useCallback(
+    async (content: NoteContent) => {
+      if (!session || !editing) return;
+      await updateNote(editing.id, content);
+      const apply = (card: StudyCard): StudyCard =>
+        card.note_id === editing.id
+          ? {
+              ...card,
+              type: content.type,
+              front: content.front,
+              back: content.back,
+              extra: content.extra,
+              source_ref: content.source_ref,
+              tags: content.tags,
+              note_priority: content.priority,
+            }
+          : card;
+      setSession({
+        ...session,
+        queue: session.queue.map(apply),
+        current: session.current ? apply(session.current) : null,
+      });
+      setEditing(null);
+    },
+    [session, editing],
+  );
+
+  // Nur wartende Lernkarten übrig: im Sekundentakt prüfen, bis die nächste fällig ist.
+  const waitingUntil = session && !session.current ? nextLearningDue(session.queue) : null;
+  const waitingMs = waitingUntil?.getTime() ?? null;
+  useEffect(() => {
+    if (waitingMs === null) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setClock(now);
+      if (now >= waitingMs) {
+        setSession((previous) => {
+          if (!previous || previous.current) return previous;
+          shownAt.current = performance.now();
+          return { ...previous, current: pickNext(previous.queue, new Date(now)) };
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [waitingMs]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || editing) return;
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       if (!revealed && isClaim && ["r", "f"].includes(event.key.toLowerCase())) {
@@ -191,7 +293,7 @@ function StudySession() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, isClaim, judge, advance, grade]);
+  }, [revealed, isClaim, judge, advance, grade, editing]);
 
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!session) return <Loading rows={3} label="Session wird vorbereitet" />;
@@ -199,6 +301,30 @@ function StudySession() {
   const { current, queue, done } = session;
   const counts = countQueue(queue);
   const home = chapter && courseId ? `/chapter?course=${courseId}&scope=${chapter}` : "/";
+
+  if (!current && waitingUntil) {
+    const seconds = Math.max(0, Math.ceil((waitingUntil.getTime() - clock) / 1000));
+    return (
+      <div className="flex min-h-[70dvh] flex-col justify-center" data-testid="study-waiting">
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em]">
+          Kurze Pause.
+        </h1>
+        <p className="mt-2 text-muted">
+          {queue.length} {queue.length === 1 ? "Karte ist" : "Karten sind"} noch in den Lernschritten.
+          Die nächste ist in{" "}
+          <span className="font-semibold text-foreground tabular-nums">
+            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          </span>{" "}
+          Min dran – genau nach dem Abstand, den du gewählt hast.
+        </p>
+        <div className="mt-8 flex gap-2">
+          <Link href={home} className="btn">
+            {chapter ? "Zurück zum Kapitel" : "Zur Übersicht"}
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!current) {
     return (
@@ -229,7 +355,6 @@ function StudySession() {
   }
 
   const isCloze = current.type === "cloze";
-  const source = [current.source_file, current.source_ref].filter(Boolean).join(" · ");
 
   return (
     <div className="flex min-h-[calc(100dvh-2.25rem)] flex-col">
@@ -267,6 +392,34 @@ function StudySession() {
           revealed={revealed}
         />
         <StepList steps={steps} shown={stepsShown} />
+        {!revealed && !isClaim && (
+          <div className="mt-6">
+            <label htmlFor="own-answer" className="sr-only">
+              Deine Antwort (optional)
+            </label>
+            <textarea
+              id="own-answer"
+              className="field min-h-20 resize-y text-base"
+              rows={2}
+              placeholder="Deine Antwort (optional) – Strg+Enter deckt auf"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  reveal();
+                }
+              }}
+              data-testid="own-answer"
+            />
+          </div>
+        )}
+        {revealed && typed.trim() && (
+          <div className="mt-6 rounded-xl border border-dashed border-border p-4" data-testid="own-answer-shown">
+            <p className="label">Deine Antwort</p>
+            <p className="whitespace-pre-wrap text-[1.0625rem]">{typed}</p>
+          </div>
+        )}
         {revealed && (
           <div data-testid="answer" className="reveal">
             {isClaim && current.verdict !== null && (
@@ -281,7 +434,44 @@ function StudySession() {
             {current.extra.trim() && (
               <CardText text={current.extra} className="mt-5 !text-[1.0625rem] text-muted" />
             )}
-            <SourceViewer key={current.id} view={current.source_view} reference={source} />
+            <SourceViewer key={current.id} view={current.source_view} reference="" />
+            {editing ? (
+              <div className="mt-6 border-t border-border pt-6" data-testid="edit-panel">
+                <NoteForm
+                  key={editing.id}
+                  initial={editing.content}
+                  submitLabel="Speichern"
+                  onSubmit={saveEdit}
+                  onCancel={() => setEditing(null)}
+                />
+              </div>
+            ) : (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void startEdit()}
+                  disabled={cardAction.busy}
+                  data-testid="card-edit"
+                >
+                  Bearbeiten
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => void suspend()}
+                  disabled={cardAction.busy}
+                  data-testid="card-suspend"
+                >
+                  Pausieren
+                </button>
+                {cardAction.error && (
+                  <p role="alert" className="text-sm text-again">
+                    {cardAction.error}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
       </article>

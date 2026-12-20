@@ -9,15 +9,69 @@ export const NOTE_TYPES = ["basic", "cloze"] as const;
 export const PRIORITIES = ["hoch", "mittel", "niedrig"] as const;
 export const SOURCE_KINDS = ["folien", "uebung", "altklausur", "sonstiges"] as const;
 
-/** Findet Cloze-Lücken wie {{c1::Antwort}} oder {{c2::Antwort::Hinweis}}. */
-export const CLOZE_PATTERN = /\{\{c(\d+)::([\s\S]*?)(?:::([\s\S]*?))?\}\}/g;
+export type ClozeMatch = {
+  /** Position von „{{“ und direkt hinter „}}“. */
+  start: number;
+  end: number;
+  ordinal: number;
+  answer: string;
+  hint?: string;
+};
+
+/**
+ * Findet Cloze-Lücken wie {{c1::Antwort}} oder {{c2::Antwort::Hinweis}}.
+ * Zählt geschweifte Klammern mit, damit Formeln in der Lücke funktionieren:
+ * In {{c1::$\frac{a}{\text{b}}$}} schließt erst das „}}“ auf Klammertiefe 0 die Lücke.
+ * „\{“ und „\}“ (escapte Klammern in LaTeX) zählen nicht.
+ */
+export function findClozes(text: string): ClozeMatch[] {
+  const found: ClozeMatch[] = [];
+  const opener = /\{\{c(\d+)::/g;
+  let match: RegExpExecArray | null;
+  while ((match = opener.exec(text))) {
+    const bodyStart = match.index + match[0].length;
+    let depth = 0;
+    let hintAt = -1;
+    let end = -1;
+    for (let i = bodyStart; i < text.length; i++) {
+      const char = text[i];
+      if (char === "\\") {
+        i++; // escapte Zeichen überspringen
+      } else if (char === "{") {
+        depth++;
+      } else if (char === "}") {
+        if (depth === 0 && text[i + 1] === "}") {
+          end = i;
+          break;
+        }
+        depth = Math.max(0, depth - 1);
+      } else if (depth === 0 && hintAt < 0 && char === ":" && text[i + 1] === ":") {
+        hintAt = i;
+        i++;
+      }
+    }
+    if (end < 0) continue; // nicht geschlossen: als normaler Text stehen lassen
+    const answer = text.slice(bodyStart, hintAt >= 0 ? hintAt : end);
+    const hint = hintAt >= 0 ? text.slice(hintAt + 2, end) : undefined;
+    found.push({ start: match.index, end: end + 2, ordinal: Number(match[1]), answer, hint });
+    opener.lastIndex = end + 2;
+  }
+  return found;
+}
+
+/** Ersetzt jede Lücke durch das Ergebnis von `replace`. */
+export function replaceClozes(text: string, replace: (cloze: ClozeMatch) => string): string {
+  let result = "";
+  let last = 0;
+  for (const cloze of findClozes(text)) {
+    result += text.slice(last, cloze.start) + replace(cloze);
+    last = cloze.end;
+  }
+  return result + text.slice(last);
+}
 
 export function clozeOrdinals(text: string): number[] {
-  const found = new Set<number>();
-  for (const match of text.matchAll(CLOZE_PATTERN)) {
-    found.add(Number(match[1]));
-  }
-  return [...found].sort((a, b) => a - b);
+  return [...new Set(findClozes(text).map((cloze) => cloze.ordinal))].sort((a, b) => a - b);
 }
 
 const selfCheckSchema = z.object({
@@ -45,7 +99,7 @@ export const CLOZE_MAX_WORDS = 20;
 
 /** Text einer Cloze-Karte ohne Syntax: {{c1::Antwort::Hinweis}} → Antwort. */
 export function clozePlainText(text: string): string {
-  return text.replace(CLOZE_PATTERN, (_all, _num: string, answer: string) => answer);
+  return replaceClozes(text, (cloze) => cloze.answer);
 }
 
 export function wordCount(text: string): number {
@@ -57,7 +111,7 @@ export function wordCount(text: string): number {
 
 /** Anzahl der Lücken-Vorkommen (nicht nur der Nummern). */
 export function clozeCount(text: string): number {
-  return [...text.matchAll(CLOZE_PATTERN)].length;
+  return findClozes(text).length;
 }
 
 /** Grobe Satzzählung für die Regel „Antwort in höchstens 2 Sätzen“ (Warnung, kein Fehler). */

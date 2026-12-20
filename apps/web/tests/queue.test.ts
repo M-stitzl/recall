@@ -3,6 +3,7 @@ import {
   buildQueue,
   countQueue,
   endOfLocalDay,
+  nextLearningDue,
   pickNext,
   requeue,
   startOfLocalDay,
@@ -129,11 +130,17 @@ describe("pickNext", () => {
     expect(pickNext([waiting, fresh], NOW)?.id).toBe("fresh");
   });
 
-  it("zieht die früheste wartende Lernkarte vor, wenn sonst nichts übrig ist", () => {
+  it("zieht wartende Lernkarten nie vor, auch wenn sonst nichts übrig ist", () => {
     const later = card({ id: "later", state: 1, due: minutes(9) });
     const sooner = card({ id: "sooner", state: 3, due: minutes(3) });
 
-    expect(pickNext([later, sooner], NOW)?.id).toBe("sooner");
+    expect(pickNext([later, sooner], NOW)).toBeNull();
+    expect(nextLearningDue([later, sooner])?.toISOString()).toBe(minutes(3));
+    expect(pickNext([later, sooner], new Date(minutes(3)))?.id).toBe("sooner");
+  });
+
+  it("nextLearningDue ist null ohne Lernkarten", () => {
+    expect(nextLearningDue([card({ id: "review" })])).toBeNull();
   });
 });
 

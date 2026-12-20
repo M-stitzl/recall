@@ -93,6 +93,11 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
 - Die Lernsession rechnet den nächsten Kartenzustand im Browser aus (ts-fsrs) und schreibt
   ihn über den Ausgangskorb (`src/lib/outbox.ts`) in die Datenbank. `review_card` ist über
   die Log-ID idempotent – Retries nach Funklöchern buchen nie doppelt.
+- **Scheduling-Regeln (seit 20.12.2026):** Höchstintervall 14 Tage (`MAXIMUM_INTERVAL_DAYS`),
+  kein Fuzz, „Nochmal“ bei Wiederholungen setzt die Karte per `forget` auf die Lernschritte
+  (1 Min, 10 Min) zurück. Lernkarten werden nie vorgezogen; sind nur noch wartende übrig, zeigt
+  die Session einen Countdown. In der Session lässt sich die Karte nach dem Aufdecken bearbeiten
+  oder pausieren; eine optionale Textbox nimmt die eigene Antwort auf.
 - Ein Kurs ist zugleich das Deck. Note = Inhalt, Card = Lernzustand (eine Cloze-Note mit
   drei Lücken ergibt drei Karten).
 - **Kapitel** = Abschnitte der Zusammenfassung mit `position > 0`. Eine Note gehört zum Kapitel aus

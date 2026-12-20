@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { escapeHtml, plainPreview, renderMarkdown, renderText } from "@/lib/render";
 
 describe("renderText", () => {
+  it("Formel mit }} innerhalb einer Lücke bleibt eine Formel", () => {
+    const text = "DIS: {{c1::$\\text{DIS} = \\frac{365}{\\text{Inventory turnover}}$}}, mit Umschlag.";
+    const hidden = renderText(text, { clozeOrdinal: 1 });
+    expect(hidden).toContain("cloze-hidden");
+    expect(hidden).not.toContain("turnover");
+    const shown = renderText(text, { clozeOrdinal: 1, revealed: true });
+    expect(shown).toContain("katex");
+    expect(shown).not.toContain("\\frac");
+    expect(shown).toContain(", mit Umschlag.");
+  });
+
+  it("Lücke innerhalb einer Formel mit verschachtelten Klammern", () => {
+    const text = "$\\alpha = {{c1::\\frac{k\\bar{r}}{1 + (k-1)\\bar{r}}}}$ und Hinweis {{c2::x::Variable}}";
+    const shown = renderText(text, { clozeOrdinal: 2 });
+    expect(shown).toContain("[Variable]");
+    expect(shown).not.toContain("}}");
+  });
+
   it("escaped HTML im Kartentext", () => {
     const html = renderText('<img src=x onerror="alert(1)"> & <script>');
     expect(html).not.toContain("<img");

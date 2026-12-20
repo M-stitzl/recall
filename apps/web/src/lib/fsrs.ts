@@ -32,8 +32,17 @@ export const GRADE_LABELS: Record<Grade, string> = {
   4: "Einfach",
 };
 
+/**
+ * Längstes Intervall in Tagen. Bewusst kurz (Entscheidung vom 20.12.2026: Klausuren in gut
+ * einem Monat) – jede Karte kommt spätestens nach zwei Wochen wieder.
+ */
+export const MAXIMUM_INTERVAL_DAYS = 14;
+
 export type SchedulerOptions = Pick<Settings, "desired_retention" | "fsrs_params"> & {
-  /** Streut längere Intervalle leicht, damit Karten nicht alle am selben Tag fällig werden. */
+  /**
+   * Streut längere Intervalle zufällig. Standardmäßig aus: Die angezeigten Intervalle sollen
+   * genau stimmen und nicht „zufällig“ wirken.
+   */
   enableFuzz?: boolean;
 };
 
@@ -41,7 +50,10 @@ export async function createScheduler(options: SchedulerOptions): Promise<Schedu
   return DefaultScheduler({
     version: "FSRS-6",
     desiredRetention: options.desired_retention,
-    enableFuzz: options.enableFuzz ?? true,
+    enableFuzz: options.enableFuzz ?? false,
+    maximumInterval: MAXIMUM_INTERVAL_DAYS,
+    // Beim Zurücksetzen („Nochmal“) bleiben Wiederholungen und Fehler gezählt.
+    clearStatsOnForget: false,
     ...(options.fsrs_params && options.fsrs_params.length > 0
       ? { weights: options.fsrs_params }
       : {}),
@@ -87,6 +99,19 @@ function fromFsrsCard(card: FsrsCard, reviewedAt: Date): CardSchedule {
   };
 }
 
+/**
+ * „Nochmal“ bei einer Karte, die die Lernschritte schon verlassen hat (Wiederholung oder
+ * Relearning): Sie wird mit ts-fsrs `forget` auf „neu“ zurückgesetzt und durchläuft die
+ * anfänglichen Lernschritte (1 Min, 10 Min) von vorn. Zählt als Fehler (lapses + 1).
+ */
+function againFromStart(scheduler: Scheduler, card: CardSchedule, now: Date): CardSchedule {
+  const reset = scheduler.forget({ card: toFsrsCard(card), now });
+  const result = scheduler.review({ card: reset, grade: 1, now });
+  return { ...fromFsrsCard(result.card, now), lapses: card.lapses + 1 };
+}
+
+const resetsOnAgain = (card: CardSchedule) => card.state === 2 || card.state === 3;
+
 /** Zustand der Karte nach einer Bewertung. Verändert die Eingabe nicht. */
 export function rateCard(
   scheduler: Scheduler,
@@ -94,6 +119,7 @@ export function rateCard(
   grade: Grade,
   now: Date,
 ): CardSchedule {
+  if (grade === 1 && resetsOnAgain(card)) return againFromStart(scheduler, card, now);
   const result = scheduler.review({ card: toFsrsCard(card), grade, now });
   return fromFsrsCard(result.card, now);
 }
@@ -108,6 +134,7 @@ export function previewCard(
   for (const item of scheduler.preview({ card: toFsrsCard(card), now })) {
     preview[item.grade as Grade] = fromFsrsCard(item.card, now);
   }
+  if (resetsOnAgain(card)) preview[1] = againFromStart(scheduler, card, now);
   return preview;
 }
 
@@ -115,6 +142,8 @@ export function previewCard(
 export function formatInterval(from: Date, due: Date): string {
   const minutes = Math.max(0, (due.getTime() - from.getTime()) / 60_000);
   if (minutes < 1) return "< 1 Min";
+  // Unter 10 Minuten mit einer Nachkommastelle, damit z. B. 5,5 Min nicht als „6 Min“ erscheint.
+  if (minutes < 10) return `${formatDecimal(minutes)} Min`;
   if (minutes < 60) return `${Math.round(minutes)} Min`;
   const hours = minutes / 60;
   if (hours < 24) return `${Math.round(hours)} Std`;

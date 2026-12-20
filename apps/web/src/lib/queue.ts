@@ -7,12 +7,9 @@ import type { Priority, StudyCard } from "./types";
  *  - Fällige Wiederholungen kommen vor neuen Karten.
  *  - Neue Karten sind pro Tag begrenzt (new_per_day), Wiederholungen ebenfalls.
  *  - Reihenfolge nach Klausurdatum (nächste Klausur zuerst), dann Kurs-Priorität.
- *  - Lernkarten mit Minuten-Schritten erscheinen erst, wenn sie fällig sind –
- *    außer es ist sonst nichts mehr übrig.
+ *  - Lernkarten mit Minuten-Schritten erscheinen erst, wenn sie fällig sind – „10 Min“ heißt
+ *    wirklich 10 Minuten. Ist sonst nichts übrig, wartet die Session (siehe `nextLearningDue`).
  */
-
-/** Karten in Lernschritten dürfen so viele Minuten vorgezogen werden. */
-export const LEARN_AHEAD_MS = 20 * 60_000;
 
 const PRIORITY_RANK: Record<Priority, number> = { hoch: 0, mittel: 1, niedrig: 2 };
 
@@ -107,25 +104,27 @@ export function buildQueue<T extends QueueCard>(cards: T[], limits: QueueLimits,
 
 /**
  * Wählt die nächste Karte der laufenden Session.
- * Lernkarten, die noch nicht dran sind, warten – solange es andere Karten gibt.
+ * Lernkarten, die noch nicht dran sind, warten. Gibt es nur noch wartende Karten, ist das
+ * Ergebnis null – dann sagt `nextLearningDue`, wann es weitergeht.
  */
 export function pickNext<T extends QueueCard>(queue: T[], now: Date): T | null {
-  if (queue.length === 0) return null;
   const nowMs = now.getTime();
-  const isWaiting = (c: T) => (c.state === 1 || c.state === 3) && Date.parse(c.due) > nowMs;
+  const isLearning = (c: T) => c.state === 1 || c.state === 3;
 
   // 1. Fällige Lernschritte haben Vorrang, damit die Minuten-Abstände stimmen.
   const dueLearning = queue
-    .filter((c) => (c.state === 1 || c.state === 3) && Date.parse(c.due) <= nowMs)
+    .filter((c) => isLearning(c) && Date.parse(c.due) <= nowMs)
     .sort((a, b) => Date.parse(a.due) - Date.parse(b.due))[0];
   if (dueLearning) return dueLearning;
 
   // 2. Sonst die nächste Karte in Queue-Reihenfolge, die nicht wartet.
-  const ready = queue.find((c) => !isWaiting(c));
-  if (ready) return ready;
+  return queue.find((c) => !isLearning(c)) ?? null;
+}
 
-  // 3. Nur noch wartende Lernkarten: die früheste vorziehen (Learn-ahead).
-  return [...queue].sort((a, b) => Date.parse(a.due) - Date.parse(b.due))[0] ?? null;
+/** Frühester Fälligkeitszeitpunkt wartender Lernkarten (null, wenn keine warten). */
+export function nextLearningDue(queue: QueueCard[]): Date | null {
+  const times = queue.filter((c) => c.state === 1 || c.state === 3).map((c) => Date.parse(c.due));
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
 /**
