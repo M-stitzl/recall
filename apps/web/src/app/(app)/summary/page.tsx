@@ -306,7 +306,7 @@ function SummaryDetail() {
         <div className={`lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12 ${printAll ? "print:hidden" : ""}`}>
           {/* Desktop: Abschnitte und Inhaltsverzeichnis bleiben beim Lesen stehen. */}
           <aside className="hidden lg:block print:hidden" aria-label="Navigation in der Zusammenfassung">
-            <div className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto pb-6 pr-1">
+            <div className="sticky top-[calc(5rem_+_env(safe-area-inset-top))] max-h-[calc(100dvh_-_6rem_-_env(safe-area-inset-top))] overflow-y-auto pb-6 pr-1">
               {summaries.length > 1 && (
                 <div
                   className="flex flex-col gap-0.5"

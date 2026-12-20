@@ -206,7 +206,7 @@ function CourseDetail() {
 
       <h2 className="mb-3 text-lg font-semibold">Karten</h2>
       {/* Suche und Filter bleiben am Desktop beim Scrollen oben stehen */}
-      <div className="z-[5] mb-3 flex flex-wrap items-center gap-2 bg-background/95 backdrop-blur md:sticky md:top-12 md:-mx-2 md:px-2 md:py-2">
+      <div className="z-[5] mb-3 flex flex-wrap items-center gap-2 bg-background/95 backdrop-blur md:sticky md:top-[calc(3rem_+_env(safe-area-inset-top))] md:-mx-2 md:px-2 md:py-2">
         <input
           ref={searchInput}
           className="field w-full sm:max-w-xs"

@@ -352,7 +352,7 @@ function Review() {
         )}
       </article>
 
-      <div className="xl:sticky xl:top-20">
+      <div className="xl:sticky xl:top-[calc(5rem_+_env(safe-area-inset-top))]">
       {mode === "reject" && (
         <div className="sheet mt-3 p-4 xl:mt-0">
           <p className="label">Warum verwerfen?</p>

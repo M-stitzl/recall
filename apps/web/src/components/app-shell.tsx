@@ -56,14 +56,19 @@ export function AppShell({ children }: { children: ReactNode }) {
     : pathname.startsWith("/review")
       ? "max-w-3xl xl:max-w-5xl"
       : "max-w-3xl";
-  const mainClass = `mx-auto w-full ${width} flex-1 px-4 pt-[max(1.25rem,env(safe-area-inset-top))] md:px-6 md:pt-8 ${
+  // Die App läuft bis unter die Statusleiste (viewportFit: cover). Ohne Kopfzeile (Handy, Lernsession)
+  // hält der Inhalt selbst Abstand zur Statusleiste, sonst übernimmt das die Kopfzeile.
+  const topPadding = focusMode
+    ? "pt-[max(1.25rem,env(safe-area-inset-top))] md:pt-[max(2rem,calc(env(safe-area-inset-top)_+_1rem))]"
+    : "pt-[max(1.25rem,env(safe-area-inset-top))] md:pt-8";
+  const mainClass = `mx-auto w-full ${width} flex-1 px-4 ${topPadding} md:px-6 ${
     focusMode ? "pb-4" : "pb-28 md:pb-12"
   }`;
 
   return (
     <div className="flex min-h-dvh flex-1 flex-col">
       {!focusMode && (
-        <header className="sticky top-0 z-10 hidden bg-shell text-shell-ink md:block print:hidden">
+        <header className="sticky top-0 z-10 hidden bg-shell pt-[env(safe-area-inset-top)] text-shell-ink md:block print:hidden">
           <nav className={`mx-auto flex max-w-3xl lg:max-w-5xl items-stretch gap-1 px-6`} aria-label="Hauptnavigation">
             <Link href="/" className="mr-6 flex items-center text-base font-semibold tracking-[-0.01em]">
               Recall

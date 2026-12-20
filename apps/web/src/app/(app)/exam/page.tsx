@@ -217,7 +217,7 @@ function ExamMode() {
       <>
         {header}
         <div
-          className="sticky top-0 z-10 -mx-4 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:top-12 md:-mx-6 md:px-6"
+          className="sticky top-[env(safe-area-inset-top)] z-10 -mx-4 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:top-[calc(3rem_+_env(safe-area-inset-top))] md:-mx-6 md:px-6"
           data-testid="exam-bar"
         >
           {!run.submitted ? (
