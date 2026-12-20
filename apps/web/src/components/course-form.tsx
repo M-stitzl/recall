@@ -10,6 +10,7 @@ export const EMPTY_COURSE: CourseInput = {
   exam_date: null,
   exam_type: null,
   priority: 0,
+  exam_minutes: null,
 };
 
 export function CourseForm({
@@ -24,6 +25,8 @@ export function CourseForm({
   onCancel?: () => void;
 }) {
   const [course, setCourse] = useState<CourseInput>(initial);
+  // Eingabe als Text: Zwischenstände wie „9“ (auf dem Weg zu „90“) dürfen nicht verschwinden.
+  const [minutesText, setMinutesText] = useState(initial.exam_minutes ? String(initial.exam_minutes) : "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,6 +94,24 @@ export function CourseForm({
             <option value="geschlossen">geschlossen (ohne Unterlagen)</option>
             <option value="offen">offen (Open Book)</option>
           </select>
+        </div>
+        <div>
+          <label htmlFor="course-minutes" className="label">Dauer der Klausur (Min.)</label>
+          <input
+            id="course-minutes"
+            type="number"
+            inputMode="numeric"
+            min={10}
+            max={300}
+            className="field"
+            placeholder="z. B. 90"
+            value={minutesText}
+            onChange={(e) => {
+              const value = Number(e.target.value);
+              setMinutesText(e.target.value);
+              setCourse({ ...course, exam_minutes: e.target.value && value >= 10 && value <= 300 ? Math.round(value) : null });
+            }}
+          />
         </div>
         <div>
           <label htmlFor="course-priority" className="label">Priorität</label>

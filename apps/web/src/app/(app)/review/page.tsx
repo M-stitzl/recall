@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useEffectEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, useEffectEvent } from "react";
 import { CardText } from "@/components/card-text";
 import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { NoteForm } from "@/components/note-form";
@@ -33,8 +34,29 @@ const FORMAT_LABEL: Record<NoteFormat, string> = {
   falle: "Richtig/Falsch",
 };
 
+/** Entwürfe laden; aus dem Kapitelpfad (`?course=…&chapter=…`) nur die des Kapitels. */
+async function loadDrafts(courseId: string | null, chapter: string | null) {
+  if (!courseId || !chapter) return fetchDrafts();
+  return fetchDrafts(500, { courseId, chapter });
+}
+
 export default function ReviewPage() {
-  const { data, error, loading, reload } = useQuery(fetchDrafts);
+  return (
+    <Suspense fallback={<Loading />}>
+      <Review />
+    </Suspense>
+  );
+}
+
+function Review() {
+  const params = useSearchParams();
+  const courseId = params.get("course");
+  const chapter = params.get("chapter");
+  const back = courseId && chapter ? `/chapter?course=${courseId}&scope=${chapter}` : null;
+  const query = useQuery(() => loadDrafts(courseId, chapter), `${courseId}/${chapter}`);
+  const { error, loading, reload } = query;
+  const data = query.data ?? null;
+  const chapterRef = courseId && chapter ? { courseId, chapter } : undefined;
   const [handled, setHandled] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<Mode>("view");
   const [reason, setReason] = useState("");
@@ -78,7 +100,7 @@ export default function ReviewPage() {
   const approveAll = () => {
     if (busy) return;
     void run(async () => {
-      const count = await approveAllDrafts();
+      const count = await approveAllDrafts(chapterRef);
       setHandled(new Set((data ?? []).map((item) => item.id)));
       setStats((previous) => ({ ...previous, approved: previous.approved + count }));
       setConfirmAll(false);
@@ -159,7 +181,7 @@ export default function ReviewPage() {
   if (!note) {
     return (
       <>
-        <PageHeader title="Freigabe" />
+        <PageHeader title={back ? "Freigabe: Kapitel" : "Freigabe"} />
         <EmptyState title={doneCount > 0 ? "Alles gesichtet" : "Keine Entwürfe"}>
           {doneCount === 0 && (
             <p className="mb-2">
@@ -180,7 +202,12 @@ export default function ReviewPage() {
               .
             </p>
           )}
-          {data.length >= 200 && doneCount > 0 && (
+          {back && (
+            <Link href={back} className="btn btn-primary mt-4">
+              Zurück zum Kapitel
+            </Link>
+          )}
+          {!back && data.length >= 200 && doneCount > 0 && (
             <button type="button" className="btn mt-4" onClick={() => { setHandled(new Set()); reload(); }}>
               Weitere laden
             </button>
@@ -197,8 +224,8 @@ export default function ReviewPage() {
   return (
     <>
       <PageHeader
-        title="Freigabe"
-        subtitle={`${remaining.length}${(data?.length ?? 0) >= 200 ? "+" : ""} offen · ${stats.approved} angenommen · ${stats.rejected} verworfen`}
+        title={back ? "Freigabe: Kapitel" : "Freigabe"}
+        subtitle={`${back ? "nur dieses Kapitel · " : ""}${remaining.length}${(data?.length ?? 0) >= 200 ? "+" : ""} offen · ${stats.approved} angenommen · ${stats.rejected} verworfen`}
         action={
           !confirmAll && (
             <button

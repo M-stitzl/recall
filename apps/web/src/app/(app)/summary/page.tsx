@@ -115,6 +115,13 @@ function SummaryBody({
   );
   const textRef = useRef<HTMLDivElement>(null);
 
+  // Sprung zu einem Anker (z. B. „nachlesen“ im Kapitelpfad): der Text ist erst nach dem Laden da.
+  useEffect(() => {
+    if (print) return;
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, [html, print]);
+
   // Folienbilder liegen im privaten Speicher: kurzlebige Links erst nach dem Rendern setzen.
   useEffect(() => {
     const images = textRef.current?.querySelectorAll<HTMLImageElement>("img[data-slide-path]") ?? [];
@@ -201,12 +208,15 @@ async function imagesReady(container: Element | null, timeout = 8000): Promise<v
 }
 
 function SummaryDetail() {
-  const courseId = useSearchParams().get("id") ?? "";
+  const params = useSearchParams();
+  const courseId = params.get("id") ?? "";
+  // Aus dem Kapitelpfad: Abschnitt vorwählen und unten zurückführen.
+  const initialScope = params.get("scope");
   const { data, error, loading, reload } = useQuery(async () => {
     const [courses, summaries] = await Promise.all([fetchCourses(), fetchSummaries(courseId)]);
     return { course: courses.find((c) => c.id === courseId) ?? null, summaries };
   }, courseId);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialScope);
   // „Als PDF“: `printAll` hängt die Druckfassung aller Abschnitte ein und bleibt danach stehen
   // (iOS/Safari kehren aus print() sofort zurück und drucken später); `busy` nur für den Button.
   const [printAll, setPrintAll] = useState(false);
@@ -352,6 +362,13 @@ function SummaryDetail() {
             <p className="mb-1 hidden text-sm print:block">{course.name}</p>
             <h2 className="mb-4 hidden text-xl font-semibold print:block">{current.title}</h2>
             <SummaryBody key={textKey} summary={current} headings={headings} />
+            {current.position > 0 && (
+              <div className="mt-8 max-w-[68ch] print:hidden">
+                <Link href={`/chapter?course=${course.id}&scope=${current.scope}`} className="btn btn-sm">
+                  {initialScope === current.scope ? "Zurück zum Kapitelpfad" : "Kapitelpfad öffnen"}
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}

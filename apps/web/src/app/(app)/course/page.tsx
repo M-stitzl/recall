@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { CourseForm } from "@/components/course-form";
+import { CoursePath } from "@/components/course-path";
 import { EMPTY_NOTE, NoteForm } from "@/components/note-form";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader, formatDate } from "@/components/ui";
 import {
@@ -130,6 +131,7 @@ function CourseDetail() {
               exam_date: course.exam_date,
               exam_type: course.exam_type,
               priority: course.priority,
+              exam_minutes: course.exam_minutes,
             }}
             submitLabel="Speichern"
             onCancel={() => setPanel({ kind: "none" })}
@@ -200,6 +202,9 @@ function CourseDetail() {
         </div>
       )}
 
+      <CoursePath key={`${course.id}/${course.exam_date}`} course={course} />
+
+      <h2 className="mb-3 text-lg font-semibold">Karten</h2>
       {/* Suche und Filter bleiben am Desktop beim Scrollen oben stehen */}
       <div className="z-[5] mb-3 flex flex-wrap items-center gap-2 bg-background/95 backdrop-blur md:sticky md:top-12 md:-mx-2 md:px-2 md:py-2">
         <input

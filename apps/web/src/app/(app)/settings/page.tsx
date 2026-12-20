@@ -114,7 +114,9 @@ export default function SettingsPage() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="new-per-day" className="label">Neue Karten pro Tag</label>
+            <label htmlFor="new-per-day" className="label">
+              Neue Karten pro Tag (alle Kurse zusammen)
+            </label>
             <input
               id="new-per-day"
               type="number"
@@ -138,6 +140,22 @@ export default function SettingsPage() {
             />
           </div>
         </div>
+        <label className="flex gap-3">
+          <input
+            type="checkbox"
+            className="mt-1 shrink-0"
+            checked={values.plan_by_exam}
+            onChange={(e) => setForm({ ...values, plan_by_exam: e.target.checked })}
+          />
+          <span>
+            <span className="block font-medium">Neue Karten nach Klausurtermin planen</span>
+            <span className="block text-xs text-muted">
+              Verteilt die offenen Karten eines Kurses gleichmäßig auf die Tage bis eine Woche vor der Klausur.
+              In der letzten Woche kommen keine neuen Karten mehr dazu (außer über den Kapitelpfad). Kurse ohne
+              Klausurdatum bekommen das Tageslimit.
+            </span>
+          </span>
+        </label>
         {formError && <p role="alert" className="text-sm text-again">{formError}</p>}
         {message && <p role="status" className="text-sm text-good">{message}</p>}
         <button type="submit" className="btn btn-primary" disabled={busy}>

@@ -620,3 +620,125 @@ test("Zusammenfassung: Druckfassung enthält alle Abschnitte", async ({ page }) 
   await expect(page.getByRole("navigation", { name: "Hauptnavigation" })).toBeHidden();
   await expect(page.locator("[data-testid=summary-text]")).toBeHidden();
 });
+
+test("Kapitelpfad: Vortest → Lesen → leeres Blatt → Kapitelkarten → Aufgabe, dann Klausurmodus", async ({ page }) => {
+  const admin = getAdmin();
+  const course = "E2E Lernpfad";
+  const basic = (i: number, source: string) => ({
+    course, source, source_ref: `Folie ${i}`, type: "basic", format: "warum", warum_relevant: "Test.",
+    front: `Kapitelfrage ${source} ${i}?`, back: `Antwort ${i}`, tags: ["e2e"], priority: "mittel",
+  });
+  // VL01 → Kapitel 1, VL02 → Kapitel 2
+  const notes = [basic(1, "VL01.pdf"), basic(2, "VL01.pdf"), basic(3, "VL02.pdf")];
+  const imported = await admin.rpc("import_notes_for", { p_user: userId, p_notes: notes });
+  expect(imported.error).toBeNull();
+  const text = "Ein Satz zum Thema. ".repeat(12);
+  const summaries = [
+    { course, scope: "00-kurs", title: "Überblick", position: 0, markdown: `## Klausur\n\n${text}`, sources: ["VL01.pdf", "VL02.pdf"] },
+    { course, scope: "01-tests", title: "Hypothesentests", position: 1, markdown: `## Worum es geht\n\n${text}\n\n## Power\n\n${text}\n\n> **Klausur:** Was erhöht die Power?`, sources: ["VL01.pdf"] },
+    { course, scope: "02-regression", title: "Regression", position: 2, markdown: `## Regression\n\n${text}`, sources: ["VL02.pdf"] },
+  ];
+  expect((await admin.rpc("import_summaries_for", { p_user: userId, p_summaries: summaries })).error).toBeNull();
+  const tasks = {
+    course,
+    exam: { date: "2099-02-11", minutes: 30 },
+    tasks: [
+      { key: "v1", chapter: "01-tests", purpose: "vortest", kind: "mc", prompt: "Was erhöht die Power?", points: 1, minutes: 1, solution: "Größere Stichprobe.",
+        options: [{ text: "Größeres n", correct: true }, { text: "Kleineres α", correct: false }] },
+      { key: "u1", chapter: "01-tests", purpose: "uebung", kind: "zahl", prompt: "Berechne $df$ für $n = 25$ (Einstichproben-t-Test).", points: 2, minutes: 3, answer: 24, solution: "$df = n - 1 = 24$" },
+      { key: "u2", chapter: "01-tests", purpose: "uebung", kind: "offen", prompt: "Erkläre den p-Wert.", points: 3, minutes: 5, solution: "P(Daten | H0).",
+        rubric: [{ criterion: "Bedingte Wahrscheinlichkeit unter H0", points: 2 }, { criterion: "Nicht P(H0)", points: 1 }] },
+      { key: "k1", chapter: "02-regression", purpose: "klausur", kind: "mc", prompt: "Was misst R²?", points: 2, minutes: 2, solution: "Erklärte Varianz.",
+        options: [{ text: "Erklärte Varianz", correct: true }, { text: "Steigung", correct: false }] },
+    ],
+  };
+  const taskImport = await admin.rpc("import_tasks_for", { p_user: userId, p_data: tasks });
+  expect(taskImport.error).toBeNull();
+  expect(taskImport.data).toEqual({ written: 4, removed: 0 });
+
+  await login(page);
+  const { data: courseRow } = await admin.from("courses").select("id, exam_date, exam_minutes").eq("user_id", userId).eq("name", course).single();
+  expect(courseRow).toMatchObject({ exam_date: "2099-02-11", exam_minutes: 30 });
+  const courseId = courseRow!.id as string;
+
+  // Kursseite: Lernpfad mit zwei Kapiteln (der Überblick ist kein Kapitel)
+  await page.goto(`/course?id=${courseId}`);
+  await expect(page.getByRole("heading", { name: "Lernpfad" })).toBeVisible();
+  await expect(page.getByText("0 von 2 Kapiteln durch")).toBeVisible();
+  await expect(page.getByTestId("plan-text")).toContainText("pro Woche");
+  await page.getByRole("link", { name: /Weiter: Hypothesentests/ }).click();
+
+  // 1. Vortest
+  await expect(page.getByRole("heading", { name: "Hypothesentests" })).toBeVisible();
+  const pretest = page.getByTestId("step-vortest");
+  await pretest.getByLabel("Kleineres α").check();
+  await pretest.getByRole("button", { name: "Auflösen" }).click();
+  await expect(pretest.getByTestId("task-score")).toHaveText("0/1");
+  await pretest.getByRole("button", { name: "Speichern und weiter" }).click();
+
+  // 2. Lesen
+  const read = page.getByTestId("step-lesen");
+  await expect(read.getByRole("link", { name: /Kapitel lesen/ })).toHaveAttribute("href", `/summary?id=${courseId}&scope=01-tests`);
+  await read.getByRole("button", { name: "Gelesen" }).click();
+
+  // 3. Leeres Blatt
+  const sheet = page.getByTestId("step-blatt");
+  await sheet.getByLabel(/Kernlogik aus dem Kopf/).fill("Power hängt von n, Effekt und α ab.");
+  await sheet.getByRole("button", { name: "Vergleichen" }).click();
+  await expect(sheet.getByTestId("key-points")).toContainText("Power");
+  await expect(sheet.getByTestId("key-points")).toContainText("Klausur: Was erhöht die Power?");
+  await expect(sheet.getByTestId("key-points")).not.toContainText("Worum es geht");
+  await sheet.getByLabel(/Klausur: Was erhöht/).check();
+  await sheet.getByRole("button", { name: "Speichern und weiter" }).click();
+
+  // 4. Karten: nur die zwei des Kapitels freigeben
+  const cards = page.getByTestId("step-karten");
+  await expect(cards).toContainText("0 freigegeben, 2 warten");
+  await cards.getByRole("link", { name: "2 Karten freigeben" }).click();
+  await expect(page.getByRole("heading", { name: "Freigabe: Kapitel" })).toBeVisible();
+  await page.getByRole("button", { name: "Alle annehmen" }).click();
+  await page.getByRole("button", { name: "Ja, alle annehmen" }).click();
+  await expect(page.getByText("2 angenommen · 0 verworfen")).toBeVisible();
+  expect(await count("notes", { status: "approved" })).toBe(2); // Kapitel 2 bleibt Entwurf
+  await page.getByRole("link", { name: "Zurück zum Kapitel" }).click();
+  await page.getByTestId("step-karten").getByRole("link", { name: "Kapitelkarten lernen" }).click();
+  await expect(page.getByText(/Kapitelfrage VL01\.pdf/)).toBeVisible();
+  await page.getByRole("link", { name: "Session beenden" }).click();
+  await page.getByTestId("step-karten").getByRole("button", { name: "Erledigt" }).click();
+
+  // 5. Aufgabe: Zahl richtig, offene Aufgabe selbst bewerten
+  const exercise = page.getByTestId("step-aufgabe");
+  await exercise.getByLabel("Ergebnis").fill("24");
+  await exercise.getByLabel("Deine Antwort").fill("Wahrscheinlichkeit der Daten, wenn H0 stimmt.");
+  await exercise.getByRole("button", { name: "Auflösen" }).click();
+  await expect(exercise.getByRole("button", { name: "Ergebnis speichern" })).toBeDisabled();
+  await exercise.getByLabel(/Bedingte Wahrscheinlichkeit/).check();
+  await exercise.getByRole("button", { name: "Ergebnis speichern" }).click();
+  await expect(exercise.getByTestId("taskset-result")).toHaveText("Gespeichert: 4 von 5 Punkten.");
+  expect(await count("task_attempts", { context: "kapitel" })).toBe(2);
+  // Nach dem Speichern bleibt das Ergebnis stehen (kein Neuaufbau, kein Zuklappen)
+  await expect(exercise.getByRole("button", { name: /Aufgabe.*\(erledigt\)/ })).toBeVisible();
+  await expect(exercise.getByTestId("taskset-result")).toBeVisible();
+  await expect(exercise.getByRole("button", { name: "Nochmal rechnen" })).toBeVisible();
+
+  await page.goto(`/course?id=${courseId}`);
+  await expect(page.getByText("1 von 2 Kapiteln durch")).toBeVisible();
+
+  // Klausurmodus: alles im Pool (10 Min. ≤ 15 Min.), MC richtig, offene Aufgabe 0 Punkte
+  await page.getByRole("link", { name: "Klausurmodus" }).click();
+  await page.getByRole("button", { name: "15 Min." }).click();
+  await page.getByRole("button", { name: "Probeklausur starten" }).click();
+  await expect(page.getByTestId("exam-clock")).toHaveText(/^1[45]:\d\d$/);
+  await expect(page.getByTestId("task")).toHaveCount(3);
+  await page.getByLabel("Erklärte Varianz").check();
+  await page.reload(); // die laufende Klausur übersteht das Neuladen
+  await expect(page.getByLabel("Erklärte Varianz")).toBeChecked();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Abgeben" }).first().click();
+  await expect(page.getByTestId("exam-result")).toContainText("offene Aufgaben noch bewerten");
+  await page.getByRole("button", { name: "Nichts davon erfüllt" }).click();
+  await expect(page.getByTestId("exam-result")).toContainText("2 von 7 Punkten");
+  await page.getByRole("button", { name: "Ergebnis speichern" }).click();
+  await expect(page.getByTestId("exam-history")).toContainText("2/7");
+  await expect(page.getByRole("link", { name: "Fehler wiederholen (2)" })).toBeVisible();
+});

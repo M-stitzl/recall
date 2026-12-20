@@ -23,7 +23,9 @@
     "cards:sync": "pnpm --filter @recall/pipeline sync",
     "cards:coverage": "pnpm --filter @recall/pipeline coverage",
     "summaries:validate": "pnpm --filter @recall/pipeline summaries validate",
-    "summaries:import": "pnpm --filter @recall/pipeline summaries import"
+    "summaries:import": "pnpm --filter @recall/pipeline summaries import",
+    "tasks:validate": "pnpm --filter @recall/pipeline tasks validate",
+    "tasks:import": "pnpm --filter @recall/pipeline tasks import"
   },
   "devDependencies": {
     "supabase": "^2"

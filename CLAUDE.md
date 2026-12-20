@@ -16,11 +16,11 @@ freigegebene Lernkarten aus Uni-Kursen, gelernt als PWA auf iPhone und Laptop.
 
 ```
 apps/web/            Next.js-App
-  src/app/(app)/     geschützte Seiten: Heute, study, review, courses, course, summary, import, stats, settings
+  src/app/(app)/     geschützte Seiten: Heute, study, review, courses, course, summary, chapter, exam, import, stats, settings
   src/app/login, auth/confirm   Anmeldung (E-Mail + Passwort, Bestätigungs-/Reset-Links)
-  src/lib/           fsrs.ts, queue.ts, render.ts, outbox.ts, data.ts, supabase.ts
+  src/lib/           fsrs.ts, queue.ts, render.ts, outbox.ts, data.ts, supabase.ts, plan.ts, tasks.ts, chapter.ts
   tests/             Vitest          e2e/   Playwright
-packages/schema/     Zod-Schema für das Karten-JSON (von Web und Pipeline genutzt)
+packages/schema/     Zod-Schemas für Karten-, Zusammenfassungs- und Aufgaben-JSON (Web und Pipeline)
 pipeline/            recall_pipeline.py (ingest/extract), moodle_fetch.py, src/*.ts (CLI), prompts/
 supabase/            config.toml, migrations/ (einzige Quelle für das Schema), seed.sql
 scripts/backup.ps1   Datenbank-Backup
@@ -41,6 +41,7 @@ kurse/               Kursmaterial – lokal, NIE im Repo
 | Abdeckung prüfen (jede Folie: Karten oder Begründung) | `pnpm cards:coverage "kurse/<kurs>"` |
 | Kurs mit neuem Kartensatz abgleichen (Probelauf, dann `--apply`) | `pnpm cards:sync "<Kurs>" <alle notes.json> --linked` |
 | Ablehnungsgründe in den Prompt zurückführen | `pnpm cards:feedback` |
+| Aufgaben prüfen / importieren (`--replace` entfernt weggefallene Aufgaben) | `pnpm tasks:validate <datei>` / `pnpm tasks:import <datei> --linked` |
 | Zusammenfassung prüfen / importieren (`--replace` entfernt weggefallene Abschnitte) | `pnpm summaries:validate <datei>` / `pnpm summaries:import <datei> --linked` |
 | Folien einer Zusammenfassung rendern und hochladen (vor dem Import) | `pipeline/.venv/Scripts/python pipeline/quellen.py <datei.summary.json>`, dann `pnpm cards:upload-images <datei.summary.json> --linked` |
 | Kursmaterial extrahieren | `pipeline/.venv/Scripts/python pipeline/recall_pipeline.py extract "kurse/<kurs>"` |
@@ -94,6 +95,17 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
   die Log-ID idempotent – Retries nach Funklöchern buchen nie doppelt.
 - Ein Kurs ist zugleich das Deck. Note = Inhalt, Card = Lernzustand (eine Cloze-Note mit
   drei Lücken ergibt drei Karten).
+- **Kapitel** = Abschnitte der Zusammenfassung mit `position > 0`. Eine Note gehört zum Kapitel aus
+  `notes.chapter` oder sonst zum ersten Kapitel, dessen `sources` ihre Quelldatei enthält (View
+  `note_chapters`). Der **Kapitelpfad** (`/chapter`) führt durch Vortest → Lesen → leeres Blatt →
+  Kapitelkarten freigeben und lernen → Übungsaufgabe; der Fortschritt liegt in `chapter_progress`.
+- **Aufgaben** (`tasks`, Versuche in `task_attempts`): Vortest, Übung und Klausurpool je Kapitel;
+  MC und Zahl werden automatisch bewertet, offene Aufgaben per Punkteschema selbst. Der
+  **Klausurmodus** (`/exam`) stellt daraus zeitgestoppte Probeklausuren zusammen; „Fehler
+  wiederholen“ nimmt die zuletzt nicht voll gelösten Aufgaben.
+- **Planung nach Klausurtermin** (`src/lib/plan.ts`, Einstellung `plan_by_exam`): neue Karten je
+  Kurs und Tag = Rest ÷ Lerntage bis 7 Tage vor der Klausur, gedeckelt durch `new_per_day`; im
+  Endspurt keine neuen Karten. Alle Kapitel sollen 18 Tage vor der Klausur durch sein.
 
 ## Design
 

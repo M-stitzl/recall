@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { StackLegend, StackStrip } from "@/components/stack-strip";
 import { EmptyState, ErrorNote, Icon, Loading, PageHeader, SectionTitle, daysUntil } from "@/components/ui";
-import { fetchCourseOverview, fetchSettings } from "@/lib/data";
+import { fetchCourseOverview, fetchNewDoneByCourse, fetchSettings, newCardPlans } from "@/lib/data";
 import { useQuery } from "@/lib/hooks";
 import { startOfLocalDay, type QueueCounts } from "@/lib/queue";
 import { getSupabase } from "@/lib/supabase";
+import type { NewCardPlan } from "@/lib/plan";
 import type { CourseOverview } from "@/lib/types";
 
 async function loadDashboard() {
   const now = new Date();
-  const [courses, settings, newToday] = await Promise.all([
+  const [courses, settings, newToday, doneByCourse] = await Promise.all([
     fetchCourseOverview(now),
     fetchSettings(),
     getSupabase()
@@ -19,8 +20,10 @@ async function loadDashboard() {
       .select("id", { count: "exact", head: true })
       .eq("state", 0)
       .gte("reviewed_at", startOfLocalDay(now).toISOString()),
+    fetchNewDoneByCourse(now),
   ]);
-  return { courses, settings, newDoneToday: newToday.count ?? 0 };
+  const plans = newCardPlans(courses, doneByCourse, settings, now);
+  return { courses, settings, newDoneToday: newToday.count ?? 0, plans };
 }
 
 function examLabel(examDate: string | null): string | null {
@@ -32,7 +35,7 @@ function examLabel(examDate: string | null): string | null {
   return `Klausur in ${days} Tagen`;
 }
 
-/** Was heute in einem Kurs ansteht; neue Karten höchstens bis zum Tageslimit. */
+/** Was heute in einem Kurs ansteht; neue Karten höchstens bis zum Budget. */
 function courseCounts(course: CourseOverview, newBudget: number): QueueCounts {
   return {
     learning: course.learning_count,
@@ -41,19 +44,31 @@ function courseCounts(course: CourseOverview, newBudget: number): QueueCounts {
   };
 }
 
+function planLabel(plan: NewCardPlan | undefined): string | null {
+  if (!plan) return null;
+  if (plan.phase === "endspurt") return "Endspurt: keine neuen Karten";
+  if (plan.phase === "plan" && plan.perDay > 0) return `Plan: ${plan.perDay} neue/Tag`;
+  return null;
+}
+
 export default function DashboardPage() {
   const { data, error, loading, reload } = useQuery(loadDashboard);
 
   if (loading) return <Loading />;
   if (error || !data) return <ErrorNote message={error ?? "Unbekannter Fehler"} onRetry={reload} />;
 
-  const { courses, settings, newDoneToday } = data;
-  const newBudget = Math.max(0, settings.new_per_day - newDoneToday);
+  const { courses, settings, newDoneToday, plans } = data;
+  // Das Tageslimit gilt für alle Kurse zusammen; mit Planung hat jeder Kurs zusätzlich sein Budget.
+  const sharedBudget = Math.max(0, settings.new_per_day - newDoneToday);
+  const budgetFor = (course: CourseOverview) =>
+    settings.plan_by_exam ? Math.min(sharedBudget, plans[course.id]?.budget ?? 0) : sharedBudget;
   const newAvailable = courses.reduce((sum, c) => sum + c.new_count, 0);
   const today: QueueCounts = {
     learning: courses.reduce((sum, c) => sum + c.learning_count, 0),
     review: courses.reduce((sum, c) => sum + c.due_count - c.learning_count, 0),
-    fresh: Math.min(newAvailable, newBudget),
+    fresh: settings.plan_by_exam
+      ? Math.min(sharedBudget, courses.reduce((sum, c) => sum + Math.min(c.new_count, budgetFor(c)), 0))
+      : Math.min(newAvailable, sharedBudget),
   };
   const total = today.learning + today.review + today.fresh;
   const drafts = courses.reduce((sum, c) => sum + c.draft_count, 0);
@@ -91,7 +106,7 @@ export default function DashboardPage() {
               <span className="ml-2 font-normal text-muted">
                 {hasCards
                   ? newAvailable > 0
-                    ? "Das Tageslimit für neue Karten ist erreicht."
+                    ? "Die neuen Karten für heute sind geschafft."
                     : "Die nächsten Wiederholungen stehen in der Statistik."
                   : "Karten entstehen, sobald du Notes freigibst oder selbst anlegst."}
               </span>
@@ -132,7 +147,8 @@ export default function DashboardPage() {
         <ul className="rows border-y border-border">
           {courses.map((course) => {
             const exam = examLabel(course.exam_date);
-            const counts = courseCounts(course, newBudget);
+            const counts = courseCounts(course, budgetFor(course));
+            const plan = planLabel(plans[course.id]);
             const open = counts.learning + counts.review + counts.fresh;
             return (
               <li key={course.id} className="flex items-center gap-4 py-3.5">
@@ -143,6 +159,7 @@ export default function DashboardPage() {
                   <p className="mt-0.5 truncate text-sm text-muted">
                     {open > 0 ? `${open} heute` : "nichts fällig"} · {course.card_count} Karten
                     {exam ? ` · ${exam}` : ""}
+                    {plan ? ` · ${plan}` : ""}
                   </p>
                   {open > 0 && <StackStrip counts={counts} size="sm" className="mt-2 max-w-64" />}
                 </div>

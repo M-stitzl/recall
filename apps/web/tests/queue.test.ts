@@ -176,3 +176,30 @@ describe("countQueue", () => {
     expect(countQueue(queue)).toEqual({ fresh: 2, learning: 2, review: 1 });
   });
 });
+
+describe("buildQueue: Budgets je Kurs", () => {
+  const now = new Date(2026, 11, 20, 9);
+  const fresh = (id: string, course: string) => ({
+    id, state: 0 as const, due: now.toISOString(), exam_date: null, course_priority: 0,
+    note_priority: "mittel" as const, created_at: `2026-12-0${id.length}T00:00:00Z`, course_id: course,
+  });
+  it("nimmt je Kurs höchstens sein Budget", () => {
+    const cards = [fresh("a1", "A"), fresh("a2", "A"), fresh("a3", "A"), fresh("b1", "B"), fresh("c1", "C")];
+    const queue = buildQueue(
+      cards,
+      { newPerDay: 99, maxReviewsPerDay: 99, newDoneToday: 0, reviewsDoneToday: 0, newBudgetByCourse: { A: 2, B: 0 } },
+      now,
+    );
+    expect(queue.map((c) => c.id).sort()).toEqual(["a1", "a2"]);
+  });
+
+  it("deckelt die Kursbudgets zusätzlich mit dem gemeinsamen Tageslimit", () => {
+    const cards = [fresh("a1", "A"), fresh("a2", "A"), fresh("b1", "B"), fresh("b2", "B")];
+    const queue = buildQueue(
+      cards,
+      { newPerDay: 5, maxReviewsPerDay: 99, newDoneToday: 2, reviewsDoneToday: 0, newBudgetByCourse: { A: 2, B: 2 } },
+      now,
+    );
+    expect(queue).toHaveLength(3);
+  });
+});

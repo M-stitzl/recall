@@ -19,7 +19,8 @@ const PRIORITY_RANK: Record<Priority, number> = { hoch: 0, mittel: 1, niedrig: 2
 export type QueueCard = Pick<
   StudyCard,
   "id" | "state" | "due" | "exam_date" | "course_priority" | "note_priority" | "created_at"
->;
+> &
+  Partial<Pick<StudyCard, "course_id">>;
 
 export type QueueLimits = {
   newPerDay: number;
@@ -28,6 +29,11 @@ export type QueueLimits = {
   newDoneToday: number;
   /** Heute bereits bewertete Wiederholungen. */
   reviewsDoneToday: number;
+  /**
+   * Neue Karten je Kurs, die heute noch dran sind (Planung nach Klausurdatum, lib/plan.ts).
+   * Gesetzt ersetzt es das gemeinsame Tageslimit; Kurse ohne Eintrag bekommen keine neuen Karten.
+   */
+  newBudgetByCourse?: Record<string, number>;
 };
 
 /** Beginn des lokalen Kalendertags (00:00) für `now`. */
@@ -80,11 +86,21 @@ export function buildQueue<T extends QueueCard>(cards: T[], limits: QueueLimits,
     .sort(compareReviews)
     .slice(0, reviewBudget);
 
-  const newBudget = Math.max(0, limits.newPerDay - limits.newDoneToday);
-  const fresh = cards
-    .filter((c) => c.state === 0)
-    .sort(compareNew)
-    .slice(0, newBudget);
+  const sortedNew = cards.filter((c) => c.state === 0).sort(compareNew);
+  let fresh: T[];
+  if (limits.newBudgetByCourse) {
+    const left = { ...limits.newBudgetByCourse };
+    fresh = sortedNew.filter((c) => {
+      const course = c.course_id ?? "";
+      if ((left[course] ?? 0) <= 0) return false;
+      left[course] -= 1;
+      return true;
+    });
+  } else {
+    fresh = sortedNew;
+  }
+  // Das Tageslimit gilt immer für alle Kurse zusammen (Kapitelmodus: newPerDay = Infinity).
+  fresh = fresh.slice(0, Math.max(0, limits.newPerDay - limits.newDoneToday));
 
   return [...learning, ...reviews, ...fresh];
 }

@@ -12,7 +12,8 @@
     "attach-sources": "tsx src/attach-sources.ts",
     "sync": "tsx src/sync.ts",
     "coverage": "tsx src/coverage.ts",
-    "summaries": "tsx src/summaries.ts"
+    "summaries": "tsx src/summaries.ts",
+    "tasks": "tsx src/tasks.ts"
   },
   "dependencies": {
     "@recall/schema": "workspace:*",

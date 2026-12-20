@@ -48,7 +48,10 @@ type Session = {
 };
 
 function StudySession() {
-  const courseId = useSearchParams().get("course");
+  const params = useSearchParams();
+  const courseId = params.get("course");
+  // Kapitelmodus (aus dem Kapitelpfad): nur Karten dieses Kapitels, neue ohne Tageslimit.
+  const chapter = courseId ? params.get("chapter") : null;
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Gesetzt, sobald die Antwort sichtbar ist: Zeitpunkt und die vier möglichen Folgezustände.
@@ -76,15 +79,17 @@ function StudySession() {
       // Erst offene Bewertungen sichern, sonst lädt die Queue veraltete Kartenstände.
       setPending(await flushOutbox(supabase).catch(() => pendingReviews().length));
       const now = new Date();
-      const data = await fetchStudyData(courseId, now);
+      const data = await fetchStudyData(courseId, now, chapter);
       const scheduler = await createScheduler(data.settings);
       const queue = buildQueue(
         data.cards,
         {
-          newPerDay: data.settings.new_per_day,
+          // Im Kapitelmodus gibt es kein Tageslimit für neue Karten.
+          newPerDay: data.chapterMode ? Number.POSITIVE_INFINITY : data.settings.new_per_day,
           maxReviewsPerDay: data.settings.max_reviews_per_day,
           newDoneToday: data.newDoneToday,
           reviewsDoneToday: data.reviewsDoneToday,
+          newBudgetByCourse: data.newBudgetByCourse,
         },
         now,
       );
@@ -96,7 +101,7 @@ function StudySession() {
     } catch (loadError) {
       setError(errorMessage(loadError));
     }
-  }, [courseId]);
+  }, [courseId, chapter]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- einmaliges Laden beim Öffnen der Session
@@ -193,6 +198,7 @@ function StudySession() {
 
   const { current, queue, done } = session;
   const counts = countQueue(queue);
+  const home = chapter && courseId ? `/chapter?course=${courseId}&scope=${chapter}` : "/";
 
   if (!current) {
     return (
@@ -203,7 +209,9 @@ function StudySession() {
         <p className="mt-2 text-muted">
           {done > 0
             ? `${done} ${done === 1 ? "Bewertung" : "Bewertungen"} in dieser Session.`
-            : "Für heute ist alles gelernt."}
+            : chapter
+              ? "In diesem Kapitel ist gerade nichts fällig."
+              : "Für heute ist alles gelernt."}
         </p>
         {pending > 0 && (
           <p className="mt-4 text-sm font-medium text-hard" role="status">
@@ -212,8 +220,8 @@ function StudySession() {
           </p>
         )}
         <div className="mt-8">
-          <Link href="/" className="btn btn-primary">
-            Zur Übersicht
+          <Link href={home} className="btn btn-primary">
+            {chapter ? "Zurück zum Kapitel" : "Zur Übersicht"}
           </Link>
         </div>
       </div>
@@ -226,7 +234,7 @@ function StudySession() {
   return (
     <div className="flex min-h-[calc(100dvh-2.25rem)] flex-col">
       <header className="flex items-center gap-2">
-        <Link href="/" className="btn btn-icon -ml-2.5" aria-label="Session beenden">
+        <Link href={home} className="btn btn-icon -ml-2.5" aria-label="Session beenden">
           <Icon name="back" />
         </Link>
         <div className="min-w-0 flex-1">

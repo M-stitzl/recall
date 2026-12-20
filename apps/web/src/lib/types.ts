@@ -21,6 +21,8 @@ export type Course = {
   exam_date: string | null;
   exam_type: "offen" | "geschlossen" | null;
   priority: number;
+  /** Dauer der Klausur in Minuten (Vorgabe für den Klausurmodus). */
+  exam_minutes: number | null;
 };
 
 export type CourseOverview = Course & {
@@ -109,6 +111,8 @@ export type Settings = {
   fsrs_params: number[] | null;
   new_per_day: number;
   max_reviews_per_day: number;
+  /** Neue Karten je Kurs rückwärts vom Klausurtermin verteilen (siehe lib/plan.ts). */
+  plan_by_exam: boolean;
 };
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -116,6 +120,7 @@ export const DEFAULT_SETTINGS: Settings = {
   fsrs_params: null,
   new_per_day: 20,
   max_reviews_per_day: 200,
+  plan_by_exam: true,
 };
 
 export type StatsOverview = {
@@ -139,4 +144,59 @@ export type Summary = {
   /** Eingebundene Folien (Speicherpfade im Bucket „slides“), siehe `renderMarkdown`. */
   images: { ref: string; label: string; path: string }[];
   generated_at: string;
+};
+
+/** Kapitel = Abschnitt der Zusammenfassung mit position > 0. */
+export type Chapter = { scope: string; title: string; position: number };
+
+export const CHAPTER_STEPS = ["vortest", "lesen", "blatt", "karten", "aufgabe"] as const;
+export type ChapterStep = (typeof CHAPTER_STEPS)[number];
+
+export type ChapterProgress = {
+  course_id: string;
+  chapter: string;
+  steps: Partial<Record<ChapterStep, string>>;
+  recall_text: string;
+  recall_missed: string[];
+  updated_at: string;
+};
+
+export type NoteChapter = { note_id: string; status: NoteStatus; chapter: string | null };
+
+export type TaskOption = { text: string; correct: boolean; why?: string };
+export type RubricItem = { criterion: string; points: number };
+
+export type Task = {
+  id: string;
+  course_id: string;
+  key: string;
+  chapter: string | null;
+  purpose: "vortest" | "uebung" | "klausur";
+  kind: "mc" | "zahl" | "offen";
+  prompt: string;
+  options: TaskOption[];
+  answer: number | null;
+  tolerance: number;
+  unit: string;
+  solution: string;
+  rubric: RubricItem[];
+  points: number;
+  minutes: number;
+  source_ref: string;
+  position: number;
+};
+
+/** Antwort: MC-Auswahl, Zahl oder freier Text samt erfüllten Kriterien (Selbstbewertung). */
+export type TaskResponse = { choice?: number[]; value?: number | null; raw?: string; text?: string; met?: number[] };
+
+export type TaskAttempt = {
+  id?: string;
+  task_id: string;
+  course_id: string;
+  context: "vortest" | "kapitel" | "klausur" | "fehler";
+  session_id: string | null;
+  response: TaskResponse;
+  score: number;
+  max_points: number;
+  created_at: string;
 };
