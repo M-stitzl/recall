@@ -131,7 +131,7 @@ function StudySession() {
     if (!session?.current) return;
     const at = new Date();
     setStepsShown(session.current.steps?.length ?? 0);
-    setAnswer({ at, preview: previewCard(session.scheduler, session.current, at) });
+    setAnswer({ at, preview: previewCard(session.scheduler, session.current, at, session.current.exam_date) });
   }, [session]);
 
   const steps = session?.current?.steps ?? [];
@@ -156,7 +156,7 @@ function StudySession() {
       if (!session?.current || !revealed) return;
       const now = new Date();
       const card = session.current;
-      const next = rateCard(session.scheduler, card, rating, now);
+      const next = rateCard(session.scheduler, card, rating, now, card.exam_date);
 
       enqueueReview({
         logId: crypto.randomUUID(),

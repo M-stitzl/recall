@@ -119,7 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   desired_retention: 0.9,
   fsrs_params: null,
   new_per_day: 20,
-  max_reviews_per_day: 200,
+  max_reviews_per_day: 400,
   plan_by_exam: true,
 };
 

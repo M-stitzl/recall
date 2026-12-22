@@ -1,8 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  EXAM_INTERVAL_MAX_DAYS,
   MAXIMUM_INTERVAL_DAYS,
   createScheduler,
   formatInterval,
+  maximumInterval,
   previewCard,
   rateCard,
   type CardSchedule,
@@ -13,10 +15,12 @@ import type { Grade } from "@/lib/types";
 /**
  * Referenzwerte: FSRS-6 mit Standardparametern, Zielretention 90 %, ohne Fuzz.
  * Lernschritte 1 Min / 10 Min (Standard von ts-fsrs, wie Anki).
- * Bewusst geändert am 20.12.2026 (Wunsch des Nutzers, Klausur in gut einem Monat):
- *  - Höchstintervall 14 Tage (MAXIMUM_INTERVAL_DAYS),
- *  - „Nochmal“ bei Wiederholungen setzt die Karte zurück auf die Lernschritte (statt Relearning 10 Min),
- *  - Fuzz standardmäßig aus.
+ * Bewusst geändert:
+ *  - 20.12.2026: „Nochmal“ bei Wiederholungen setzt zurück auf die Lernschritte, kein Fuzz,
+ *    Höchstintervall 14 Tage.
+ *  - 22.12.2026 (Wunsch des Nutzers, Klausurplan): Intervalle höchstens verdoppeln, „Schwer“ rückt in
+ *    den Lernschritten weiter, Deckel nach Klausurtermin. Die Gedächtniswerte (stability,
+ *    difficulty) sind weiterhin die FSRS-6-Referenz.
  * Schlägt einer dieser Tests fehl, hat sich das Scheduling geändert – z. B. durch
  * ein Bibliotheks-Update, Zeitzonen- oder Rundungsfehler.
  */
@@ -45,12 +49,12 @@ beforeAll(async () => {
 });
 
 /** Bewertet die Karte jeweils genau zum Fälligkeitszeitpunkt. */
-function replay(grades: Grade[]): CardSchedule[] {
+function replay(grades: Grade[], examDate: string | null = null): CardSchedule[] {
   const history: CardSchedule[] = [];
   let card = newCard();
   let now = START;
   for (const grade of grades) {
-    card = rateCard(scheduler, card, grade, now);
+    card = rateCard(scheduler, card, grade, now, examDate);
     history.push(card);
     now = new Date(card.due);
   }
@@ -63,43 +67,29 @@ describe("FSRS-6 Referenzintervalle", () => {
   });
 
   it("plant die erste Bewertung einer neuen Karte wie die Referenz", () => {
-    const preview = previewCard(scheduler, newCard(), START);
+    const preview = previewCard(scheduler, newCard(), START, null);
 
     expect(preview[1]).toMatchObject({ due: "2026-01-01T00:01:00.000Z", state: 1, stability: 0.212 });
     expect(preview[2]).toMatchObject({ due: "2026-01-01T00:05:30.000Z", state: 1, stability: 1.2931 });
     expect(preview[3]).toMatchObject({ due: "2026-01-01T00:10:00.000Z", state: 1, stability: 2.3065 });
     expect(preview[4]).toMatchObject({
-      due: "2026-01-09T00:00:00.000Z",
+      due: "2026-01-04T00:00:00.000Z", // FSRS wollte 8 Tage
       state: 2,
       stability: 8.2956,
-      scheduled_days: 8,
+      scheduled_days: 3,
     });
   });
 
   it("liefert für eine feste Bewertungsfolge feste Intervalle", () => {
-    const history = replay([3, 3, 3, 1, 3, 3, 3, 3, 3]);
-
-    expect(history.map((c) => c.due)).toEqual([
-      "2026-01-01T00:10:00.000Z", // Good: Lernschritt 10 Min
-      "2026-01-03T00:10:00.000Z", // Good: Abschluss, 2 Tage
-      "2026-01-14T00:10:00.000Z", // Good: 11 Tage
-      "2026-01-14T00:11:00.000Z", // Again: zurück auf den ersten Lernschritt, 1 Min
-      "2026-01-14T00:21:00.000Z", // Good: zweiter Lernschritt, 10 Min
-      "2026-01-15T00:21:00.000Z", // Good: Abschluss, 1 Tag
-      "2026-01-17T00:21:00.000Z", // Good: 2 Tage
-      "2026-01-24T00:21:00.000Z", // Good: 7 Tage
-      "2026-02-07T00:21:00.000Z", // Good: 14 Tage (gedeckelt, FSRS wollte länger)
-    ]);
-    expect(history.map((c) => c.state)).toEqual([1, 2, 2, 1, 1, 2, 2, 2, 2]);
-    expect(history.map((c) => c.scheduled_days)).toEqual([0, 2, 11, 0, 0, 1, 2, 7, 14]);
-    expect(history.map((c) => c.reps)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    expect(history.map((c) => c.lapses)).toEqual([0, 0, 0, 1, 1, 1, 1, 1, 1]);
+    const history = replay([3, 3, 3, 3, 1, 3, 3, 3, 3, 3, 3]);
+    expect(history.map((c) => c.state)).toEqual([1, 2, 2, 2, 1, 1, 2, 2, 2, 2, 2]);
+    expect(history.map((c) => c.scheduled_days)).toEqual([0, 2, 4, 8, 0, 0, 1, 2, 4, 8, 14]);
+    expect(history.map((c) => c.lapses)).toEqual([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1]);
     expect(history[2].stability).toBeCloseTo(10.97104786, 6);
-    expect(history[3].stability).toBeCloseTo(0.212, 6);
-    expect(history[8].stability).toBeGreaterThan(MAXIMUM_INTERVAL_DAYS);
+    expect(history[4].stability).toBeCloseTo(0.212, 6);
   });
 
-  it("plant nie länger als 14 Tage", () => {
+  it("plant ohne Klausurtermin nie länger als 14 Tage", () => {
     const history = replay([4, 4, 4, 4, 4, 4]);
     for (const card of history) expect(card.scheduled_days).toBeLessThanOrEqual(MAXIMUM_INTERVAL_DAYS);
     expect(history.at(-1)?.scheduled_days).toBe(MAXIMUM_INTERVAL_DAYS);
@@ -108,38 +98,145 @@ describe("FSRS-6 Referenzintervalle", () => {
   it("zeigt für „Nochmal“ bei einer Wiederholung den ersten Lernschritt", () => {
     const [, , review] = replay([3, 3, 3]);
     const now = new Date(review.due);
-    const preview = previewCard(scheduler, review, now);
+    const preview = previewCard(scheduler, review, now, null);
     expect(Date.parse(preview[1].due) - now.getTime()).toBe(60_000);
-    expect(preview[1]).toEqual(rateCard(scheduler, review, 1, now));
+    expect(preview[1]).toEqual(rateCard(scheduler, review, 1, now, null));
   });
 
   it("merkt sich den Bewertungszeitpunkt als last_review", () => {
     const now = new Date("2026-03-29T01:30:00.000Z"); // Nacht der Zeitumstellung in Deutschland
-    const rated = rateCard(scheduler, { ...newCard(), due: now.toISOString() }, 4, now);
+    const rated = rateCard(scheduler, { ...newCard(), due: now.toISOString() }, 4, now, null);
     expect(rated.last_review).toBe("2026-03-29T01:30:00.000Z");
-    // 8 Tage sind exakt 8 × 24 h in UTC – unabhängig von Sommer-/Winterzeit.
-    expect(rated.due).toBe("2026-04-06T01:30:00.000Z");
+    // 3 Tage sind exakt 3 × 24 h in UTC – unabhängig von Sommer-/Winterzeit.
+    expect(rated.due).toBe("2026-04-01T01:30:00.000Z");
   });
 
   it("verändert die Eingabekarte nicht und stimmt mit der Vorschau überein", () => {
     const card = newCard();
     const snapshot = structuredClone(card);
-    const preview = previewCard(scheduler, card, START);
+    const preview = previewCard(scheduler, card, START, null);
     for (const grade of [1, 2, 3, 4] as Grade[]) {
-      expect(rateCard(scheduler, card, grade, START)).toEqual(preview[grade]);
+      expect(rateCard(scheduler, card, grade, START, null)).toEqual(preview[grade]);
     }
     expect(card).toEqual(snapshot);
   });
 
-  it("verlängert Intervalle bei niedrigerer Zielretention", async () => {
-    const relaxed = await createScheduler({
-      desired_retention: 0.8,
-      fsrs_params: null,
-      enableFuzz: false,
+  it("verkürzt Intervalle bei höherer Zielretention", async () => {
+    const strict = await createScheduler({ desired_retention: 0.97, fsrs_params: null });
+    const [, review] = replay([3, 3]);
+    const at = new Date(review.due);
+    expect(rateCard(strict, review, 3, at, null).scheduled_days).toBeLessThan(
+      rateCard(scheduler, review, 3, at, null).scheduled_days,
+    );
+  });
+});
+
+describe("Klausurplan", () => {
+  const at = (iso: string) => new Date(`${iso}T12:00:00`);
+  const minutes = (card: CardSchedule, now: Date) => (Date.parse(card.due) - now.getTime()) / 60_000;
+  const review = (over: Partial<CardSchedule>): CardSchedule => ({
+    ...newCard(),
+    state: 2,
+    reps: 4,
+    stability: 50,
+    difficulty: 5,
+    scheduled_days: 14,
+    last_review: "2026-12-08T12:00:00.000Z",
+    due: "2026-12-22T12:00:00.000Z",
+    ...over,
+  });
+
+  it.each([
+    ["2026-12-22", 7], // 51 Tage
+    ["2027-01-12", 5], // 30 Tage
+    ["2027-01-22", 3], // 20 Tage
+    ["2027-02-04", 3], // 7 Tage
+    ["2027-02-10", 3], // Vortag: kein Stau durch vorgezogene Karten
+    ["2027-02-12", MAXIMUM_INTERVAL_DAYS], // Klausur vorbei
+  ])("Deckel am %s: %i Tage", (day, days) => {
+    expect(maximumInterval("2027-02-11", at(day))).toBe(days);
+  });
+
+  it("neue Karte, nur „Schwer“: zwei Lernschritte, dann täglich statt endloser Minuten-Schleife", () => {
+    const history = replay([2, 2, 2, 2], "2026-02-20");
+    expect(history.map((c) => [c.state, c.learning_step, c.scheduled_days])).toEqual([
+      [1, 1, 0],
+      [2, 0, 1],
+      [2, 0, 1],
+      [2, 0, 1],
+    ]);
+  });
+
+  it("dauerhaft „Schwer“: bleibt nicht täglich, sobald das Gedächtnis 4 Tage hält", () => {
+    const now = at("2027-01-05");
+    const daily = (stability: number) =>
+      previewCard(
+        scheduler,
+        review({ scheduled_days: 1, stability, last_review: "2027-01-04T12:00:00.000Z" }),
+        now,
+        "2027-02-11",
+      );
+    const days = (p: ReturnType<typeof daily>) => [p[2], p[3], p[4]].map((c) => c.scheduled_days);
+    expect(days(daily(1.5))).toEqual([1, 2, 3]);
+    expect(days(daily(8))).toEqual([2, 3, 3]);
+
+    const history = replay(Array<Grade>(14).fill(2), "2026-04-30");
+    expect(history.at(-1)?.scheduled_days).toBe(2);
+  });
+
+  it("Leiter mit „Gut“: 10 Min, 2, 4, 7, 7 Tage", () => {
+    const history = replay([3, 3, 3, 3, 3], "2026-04-30");
+    expect(history.map((c) => c.scheduled_days)).toEqual([0, 2, 4, 7, 7]);
+  });
+
+  it("gemeldeter Fehler: Lernkarte mit hoher Stabilität springt nicht mehr von 10 Min auf 14 Tage", () => {
+    const now = at("2026-12-22");
+    const stuck = review({
+      state: 1,
+      learning_step: 1,
+      scheduled_days: 0,
+      stability: 58,
+      last_review: new Date(now.getTime() - 600_000).toISOString(),
     });
-    const strict = rateCard(scheduler, newCard(), 4, START);
-    const loose = rateCard(relaxed, newCard(), 4, START);
-    expect(loose.scheduled_days).toBeGreaterThan(strict.scheduled_days);
+    const p = previewCard(scheduler, stuck, now, "2027-02-11");
+    expect(minutes(p[1], now)).toBe(1);
+    expect([p[2], p[3], p[4]].map((c) => c.scheduled_days)).toEqual([1, 2, 3]);
+  });
+
+  it("Treffer nach langer Pause: höchstens doppeltes Intervall", () => {
+    const now = at("2026-12-22");
+    const p = previewCard(
+      scheduler,
+      review({ scheduled_days: 2, last_review: "2026-11-17T12:00:00.000Z" }),
+      now,
+      "2027-02-11",
+    );
+    expect([p[2], p[3], p[4]].map((c) => c.scheduled_days)).toEqual([2, 4, 6]);
+  });
+
+  it("Buttons sind in jedem Zustand geordnet und halten den Deckel ein", () => {
+    const exam = "2027-02-11";
+    for (let day = 1; day <= 60; day++) {
+      const now = new Date(at(exam).getTime() - day * 86_400_000);
+      const cards = [
+        { ...newCard() },
+        review({ state: 1, learning_step: 0, scheduled_days: 0 }),
+        review({ state: 1, learning_step: 1, scheduled_days: 0 }),
+        review({ state: 3, learning_step: 0, scheduled_days: 0 }),
+        ...[1, 2, 3, 4, 7, 14].flatMap((scheduled_days) =>
+          [0.3, 2, 8, 60].map((stability) => review({ scheduled_days, stability })),
+        ),
+      ].map((card) => ({
+        ...card,
+        last_review: card.state ? new Date(now.getTime() - 86_400_000).toISOString() : null,
+      }));
+      for (const card of cards) {
+        const p = previewCard(scheduler, card, now, exam);
+        const due = ([1, 2, 3, 4] as Grade[]).map((g) => Date.parse(p[g].due));
+        expect(due).toEqual([...due].sort((a, b) => a - b));
+        expect(p[4].scheduled_days).toBeLessThanOrEqual(EXAM_INTERVAL_MAX_DAYS);
+      }
+    }
   });
 });
 
