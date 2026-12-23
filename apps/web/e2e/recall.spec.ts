@@ -503,6 +503,49 @@ test("Quelle anzeigen: ganze Folie bzw. Textabschnitt per Button", async ({ page
   expect([...seen].sort()).toEqual(["slide", "text"]);
 });
 
+test("Folie lädt nicht: automatisch neu versuchen, sonst Fehlermeldung statt weißer Fläche", async ({ page }) => {
+  const admin = getAdmin();
+  const slidePath = `${userId}/e2e-retry.png`;
+  const png = readFileSync(path.join(__dirname, "../public/icons/icon-512.png"));
+  await admin.storage.from("slides").upload(slidePath, png, { contentType: "image/png", upsert: true });
+  const { error } = await admin.rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: [
+      {
+        ...(makeNotes("E2E Neuladen", 1)[0] as object),
+        source_view: { items: [{ kind: "image", label: "Folie 1", path: slidePath }] },
+      },
+    ],
+  });
+  if (error) throw error;
+
+  let failures = 1;
+  let requests = 0;
+  // Nur das Bild selbst (GET mit Token), nicht die Anfrage nach dem Link.
+  await page.route(/\/object\/sign\/slides\/.*token=/, (route) => {
+    requests += 1;
+    return failures-- > 0 ? route.abort() : route.continue();
+  });
+  await login(page);
+  await page.goto("/study");
+  await page.getByRole("button", { name: "Antwort zeigen" }).click();
+  await page.getByTestId("source-toggle").click();
+  const panel = page.getByTestId("source-panel");
+  await expect(panel.locator("img")).toBeVisible();
+  expect(requests).toBe(2);
+
+  // Dauerhaft gestört: Meldung mit Knopf, der nach der Störung hilft.
+  await page.getByTestId("source-toggle").click();
+  await page.reload();
+  failures = 3;
+  await page.getByRole("button", { name: "Antwort zeigen" }).click();
+  await page.getByTestId("source-toggle").click();
+  await expect(panel.getByRole("alert")).toContainText("konnte nicht geladen werden");
+  await panel.getByRole("button", { name: "Erneut laden" }).click();
+  await expect(panel.locator("img")).toBeVisible();
+});
+
 test("Quellenansicht mit fremdem Speicherpfad wird beim Import abgelehnt", async () => {
   const { error } = await getAdmin().rpc("import_notes_for", {
     p_user: userId,
