@@ -18,9 +18,9 @@ import type { Grade } from "@/lib/types";
  * Bewusst geändert:
  *  - 20.12.2026: „Nochmal“ bei Wiederholungen setzt zurück auf die Lernschritte, kein Fuzz,
  *    Höchstintervall 14 Tage.
- *  - 22.12.2026 (Wunsch des Nutzers, Klausurplan): Intervalle höchstens verdoppeln, „Schwer“ rückt in
- *    den Lernschritten weiter, Deckel nach Klausurtermin. Die Gedächtniswerte (stability,
+ *  - 22.12.2026 (Wunsch des Nutzers, Klausurplan): Intervalle höchstens verdoppeln, Deckel nach Klausurtermin. Die Gedächtniswerte (stability,
  *    difficulty) sind weiterhin die FSRS-6-Referenz.
+ *  - 23.12.2026 (Wunsch des Nutzers): „Schwer“ lässt die Karte auf ihrer Stufe stehen.
  * Schlägt einer dieser Tests fehl, hat sich das Scheduling geändert – z. B. durch
  * ein Bibliotheks-Update, Zeitzonen- oder Rundungsfehler.
  */
@@ -157,31 +157,31 @@ describe("Klausurplan", () => {
     expect(maximumInterval("2027-02-11", at(day))).toBe(days);
   });
 
-  it("neue Karte, nur „Schwer“: zwei Lernschritte, dann täglich statt endloser Minuten-Schleife", () => {
-    const history = replay([2, 2, 2, 2], "2026-02-20");
-    expect(history.map((c) => [c.state, c.learning_step, c.scheduled_days])).toEqual([
-      [1, 1, 0],
-      [2, 0, 1],
-      [2, 0, 1],
-      [2, 0, 1],
-    ]);
+  /** Die vier Abstände unter den Buttons, in Minuten. */
+  const choices = (card: CardSchedule, now: Date, exam: string | null) => {
+    const p = previewCard(scheduler, card, now, exam);
+    return ([1, 2, 3, 4] as Grade[]).map((g) => minutes(p[g], now));
+  };
+
+  it("„Schwer“ bringt nicht voran: beim nächsten Mal stehen dieselben vier Abstände da", () => {
+    const exam = "2026-04-30";
+    // Ausgangslagen: neu, zweiter Lernschritt, 2, 4 und 7 Tage, und nach einem Fehler neu gelernt.
+    for (const path of [[], [3], [3, 3], [3, 3, 3], [3, 3, 3, 3], [3, 3, 1], [3, 3, 1, 3], [3, 3, 1, 3, 3]] as Grade[][]) {
+      let card = path.length ? replay(path, exam).at(-1)! : newCard();
+      let now = new Date(card.due);
+      const before = choices(card, now, exam);
+      for (let i = 0; i < 5; i++) {
+        card = rateCard(scheduler, card, 2, now, exam);
+        now = new Date(card.due);
+        expect(choices(card, now, exam), `${path.join()} + ${i + 1}× Schwer`).toEqual(before);
+      }
+    }
   });
 
-  it("dauerhaft „Schwer“: bleibt nicht täglich, sobald das Gedächtnis 4 Tage hält", () => {
-    const now = at("2027-01-05");
-    const daily = (stability: number) =>
-      previewCard(
-        scheduler,
-        review({ scheduled_days: 1, stability, last_review: "2027-01-04T12:00:00.000Z" }),
-        now,
-        "2027-02-11",
-      );
-    const days = (p: ReturnType<typeof daily>) => [p[2], p[3], p[4]].map((c) => c.scheduled_days);
-    expect(days(daily(1.5))).toEqual([1, 2, 3]);
-    expect(days(daily(8))).toEqual([2, 3, 3]);
-
-    const history = replay(Array<Grade>(14).fill(2), "2026-04-30");
-    expect(history.at(-1)?.scheduled_days).toBe(2);
+  it("„Schwer“ kommt nach der Hälfte von „Gut“ wieder", () => {
+    const at2 = replay([3, 3, 2], "2026-04-30").at(-1)!; // vorher 2 Tage, „Gut“ wären 4
+    expect(Date.parse(at2.due) - Date.parse(at2.last_review!)).toBe(2 * 86_400_000);
+    expect(at2.scheduled_days).toBe(2);
   });
 
   it("Leiter mit „Gut“: 10 Min, 2, 4, 7, 7 Tage", () => {
@@ -200,7 +200,7 @@ describe("Klausurplan", () => {
     });
     const p = previewCard(scheduler, stuck, now, "2027-02-11");
     expect(minutes(p[1], now)).toBe(1);
-    expect([p[2], p[3], p[4]].map((c) => c.scheduled_days)).toEqual([1, 2, 3]);
+    expect([p[2], p[3], p[4]].map((c) => minutes(c, now) / 1440)).toEqual([1, 2, 3]);
   });
 
   it("Treffer nach langer Pause: höchstens doppeltes Intervall", () => {

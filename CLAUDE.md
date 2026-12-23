@@ -94,11 +94,11 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
 - Die Lernsession rechnet den nächsten Kartenzustand im Browser aus (ts-fsrs) und schreibt
   ihn über den Ausgangskorb (`src/lib/outbox.ts`) in die Datenbank. `review_card` ist über
   die Log-ID idempotent – Retries nach Funklöchern buchen nie doppelt.
-- **Klausurplan (seit 22.12.2026, `applyExamPlan` in `src/lib/fsrs.ts`):** Intervall = Minimum aus
+- **Klausurplan (seit 22.12.2026, `climb`, `leap`, `stayInPlace` in `src/lib/fsrs.ts`):** Intervall = Minimum aus
   FSRS-Vorschlag, Deckel (15 % der Tage bis zur Klausur, 3–7 Tage; ohne Termin 14) und Leiter:
-  „Gut“ verdoppelt höchstens (2 → 4 → 7), „Schwer“ gibt die Hälfte und rückt auch in den
-  Lernschritten weiter (nie endlos 10 Min). Hält eine täglich wiederholte Karte laut FSRS
-  mindestens 4 Tage, kommt sie auch mit „Schwer“ auf 2 Tage. FSRS-Gedächtniswerte bleiben unberührt.
+  „Gut“ verdoppelt höchstens (2 → 4 → 7), „Einfach“ ist das 1,5-Fache von „Gut“. FSRS-Gedächtniswerte bleiben unberührt.
+  **„Schwer“ (seit 23.12.2026) bringt nicht voran:** Die Karte kommt nach der Hälfte von „Gut“ wieder
+  und bietet dann dieselben vier Abstände; `scheduled_days` ist dafür die halbe „Gut“-Zahl (auch 0,5).
 - **Scheduling-Regeln (seit 20.12.2026):** kein Fuzz, „Nochmal“ bei Wiederholungen setzt die
   Karte per `forget` auf die Lernschritte (1 Min, 10 Min) zurück. Lernkarten werden nie vorgezogen; sind nur noch wartende übrig, zeigt
   die Session einen Countdown. In der Session lässt sich die Karte nach dem Aufdecken bearbeiten

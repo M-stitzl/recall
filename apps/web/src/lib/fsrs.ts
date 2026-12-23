@@ -43,23 +43,19 @@ export const MAXIMUM_INTERVAL_DAYS = 14;
  *  2. dem Klausur-Deckel: 15 % der Tage bis zur Klausur, mindestens 3, höchstens 7 Tage. Für einen
  *     festen Prüfungstermin liegt der günstigste Abstand bei etwa 10–20 % der Restzeit
  *     (Cepeda et al. 2008; dort für eine einzelne Wiederholung gemessen, hier als Faustregel),
- *  3. der Leiter: „Gut“ verdoppelt das letzte Intervall höchstens (2 → 4 → 7 Tage), „Schwer“ gibt
- *     die Hälfte von „Gut“. Ein einzelner Treffer nach langer Pause kann so keine Karte mehr für
+ *  3. der Leiter: „Gut“ verdoppelt das letzte Intervall höchstens (2 → 4 → 7 Tage). Ein einzelner Treffer nach langer Pause kann so keine Karte mehr für
  *     zwei Wochen wegschieben; sie muss an mehreren Tagen sitzen (Successive Relearning,
  *     Rawson & Dunlosky 2011).
+ *
+ * „Schwer“ (Entscheidung vom 23.12.2026) bringt die Karte nicht voran: Sie kommt nach der Hälfte von
+ * „Gut“ wieder, und dann stehen dieselben vier Abstände zur Wahl wie zuvor.
  */
 export const EXAM_INTERVAL_SHARE = 0.15;
 export const EXAM_INTERVAL_MIN_DAYS = 3;
 export const EXAM_INTERVAL_MAX_DAYS = 7;
-/** Erstes Tagesintervall nach den Lernschritten. */
-const GRADUATION_DAYS = { 2: 1, 3: 2, 4: 3 } as const;
-
-/**
- * Ausweg aus der täglichen Wiederholung: Die Hälfte von „Gut“ (2 Tage) wäre bei „Schwer“ immer wieder
- * 1 Tag. Hält das Gedächtnis laut FSRS mindestens 4 Tage, geht es deshalb mit 2 Tagen weiter.
- */
-const DAILY_EXIT_STABILITY = 4;
-const DAILY_EXIT_DAYS = { 2: 2, 3: 3, 4: 3 } as const;
+/** Erstes Tagesintervall nach den Lernschritten mit „Gut“ bzw. sofort mit „Einfach“. */
+const GRADUATION_DAYS = 2;
+const EASY_START_DAYS = 3;
 
 const DAY_MS = 86_400_000;
 
@@ -159,36 +155,30 @@ function inDays(card: CardSchedule, days: number, now: Date): CardSchedule {
   };
 }
 
-/** Wendet den Klausurplan auf den FSRS-Vorschlag an (Gedächtniswerte bleiben unverändert). */
-function applyExamPlan(
-  card: CardSchedule,
-  next: CardSchedule,
-  grade: Grade,
-  now: Date,
-  examDate: string | null,
-): CardSchedule {
-  if (grade === 1) return next;
-  const cap = maximumInterval(examDate, now);
+/** „Gut“: FSRS-Vorschlag, begrenzt durch Leiter und Deckel (Gedächtniswerte bleiben unverändert). */
+function climb(card: CardSchedule, next: CardSchedule, now: Date, cap: number): CardSchedule {
+  if (next.state !== 2) return next; // noch ein Lernschritt
+  // Nach „Schwer“ kann hier ein halber Tag stehen, siehe stayInPlace.
+  const last = card.scheduled_days > 0 ? card.scheduled_days : 1;
+  const ladder = card.state === 2 ? Math.round(last * 2) : GRADUATION_DAYS;
+  return inDays(next, Math.max(1, Math.min(next.scheduled_days, ladder, cap)), now);
+}
 
-  if (card.state !== 2) {
-    if (next.state !== 2) {
-      if (grade !== 2) return next;
-      // „Schwer“ heißt: gewusst, aber mühsam. Es rückt deshalb wie „Gut“ einen Lernschritt weiter
-      // (mit kürzerem Abstand) – sonst hinge die Karte endlos im selben Minuten-Schritt.
-      const lastStep = card.state === 3 || card.learning_step >= 1;
-      return lastStep ? inDays(next, GRADUATION_DAYS[2], now) : { ...next, learning_step: 1 };
-    }
-    return inDays(next, Math.min(next.scheduled_days, GRADUATION_DAYS[grade], cap), now);
-  }
+/** „Einfach“: anderthalbmal so lang wie „Gut“, aus dem ersten Lernschritt direkt 3 Tage. */
+function leap(next: CardSchedule, good: CardSchedule, now: Date, cap: number): CardSchedule {
+  const days = good.state === 2 ? Math.round(good.scheduled_days * 1.5) : EASY_START_DAYS;
+  return inDays(next, Math.min(days, cap), now);
+}
 
-  const last = Math.max(1, card.scheduled_days);
-  if (last <= 1 && card.stability >= DAILY_EXIT_STABILITY) {
-    return inDays(next, Math.min(next.scheduled_days, DAILY_EXIT_DAYS[grade], cap), now);
-  }
-  const good = Math.min(cap, last * 2);
-  const limit =
-    grade === 2 ? Math.max(1, Math.round(good / 2)) : grade === 3 ? good : Math.min(cap, last * 3);
-  return inDays(next, Math.max(1, Math.min(next.scheduled_days, limit)), now);
+/**
+ * „Schwer“: kein Fortschritt. Im ersten Lernschritt wiederholt FSRS den Schritt von selbst. Danach kommt
+ * die Karte nach der Hälfte des „Gut“-Abstands wieder; `scheduled_days` hält genau diese Hälfte fest
+ * (auch 0,5 oder 3,5), damit „Gut“ beim nächsten Mal wieder denselben Abstand ergibt.
+ */
+function stayInPlace(next: CardSchedule, good: CardSchedule, now: Date): CardSchedule {
+  if (good.state !== 2) return next;
+  const half = good.scheduled_days / 2;
+  return { ...inDays(next, Math.max(1, Math.round(half)), now), scheduled_days: half };
 }
 
 /** Zustand der Karte nach einer Bewertung. Verändert die Eingabe nicht. */
@@ -201,7 +191,13 @@ export function rateCard(
 ): CardSchedule {
   if (grade === 1 && resetsOnAgain(card)) return againFromStart(scheduler, card, now);
   const result = scheduler.review({ card: toFsrsCard(card), grade, now });
-  return applyExamPlan(card, fromFsrsCard(result.card, now), grade, now, examDate);
+  const next = fromFsrsCard(result.card, now);
+  if (grade === 1) return next;
+  const cap = maximumInterval(examDate, now);
+  if (grade === 3) return climb(card, next, now, cap);
+  // „Schwer“ und „Einfach“ richten sich nach „Gut“, damit die vier Abstände immer zusammenpassen.
+  const good = rateCard(scheduler, card, 3, now, examDate);
+  return grade === 2 ? stayInPlace(next, good, now) : leap(next, good, now, cap);
 }
 
 /** Alle vier möglichen Folgezustände – für die Intervalle unter den Buttons. */
