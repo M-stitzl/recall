@@ -6,6 +6,10 @@ export type NoteFormat = "warum" | "cloze" | "anwendung" | "bild" | "vergleich" 
 /** Verdeckter Bereich einer Bildkarte, relativ zur Bildgröße (0..1). */
 export type Occlusion = { x: number; y: number; w: number; h: number };
 
+/** Eigenes Bild einer Karte im privaten Speicher und die Seite, auf der es erscheint. */
+export type ImageSide = "front" | "back";
+export type NoteImage = { path: string; side: ImageSide };
+
 /** Zitierte Folien (ganze Folie als Bild) oder Textabschnitte im privaten Speicher. */
 export type SourceItem = { kind: "image" | "text"; label: string; path: string };
 export type SourceView = { items: SourceItem[] };
@@ -63,6 +67,8 @@ export type Note = {
   steps: string[] | null;
   /** Falle: true, wenn die Aussage richtig ist. */
   verdict: boolean | null;
+  /** Eigene Bilder, beim Bearbeiten hinzugefügt. */
+  images: NoteImage[];
   created_at: string;
 };
 
@@ -104,6 +110,7 @@ export type StudyCard = {
   source_view: SourceView | null;
   steps: string[] | null;
   verdict: boolean | null;
+  images: NoteImage[];
 };
 
 export type Settings = {

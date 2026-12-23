@@ -59,7 +59,8 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
   ganze Folie), sowie zitierte Abschnitte aus Lernpfad-Büchern bzw. Excel-Blättern als Markdown.
   **Seit 13.12.2026 außerdem einzelne, gezielt ausgewählte Folien in Zusammenfassungen**
   (Grafiken, die Text schlecht wiedergibt; Zeile `![Beschriftung](<Quelle>#<Folie>)`). Nie ganze
-  PDFs. Ablage im Bucket `slides` unter `<user_id>/…` mit Zugriffsregel „nur Eigentümer“ und kurzlebigen signierten Links. Kein öffentlicher Bucket, keine öffentlichen URLs.
+  PDFs. **Seit 23.12.2026 außerdem Bilder, die der Nutzer beim Bearbeiten selbst an eine Karte hängt**
+  (`notes.images`, Dateien unter `<user_id>/karten/`, siehe `src/lib/note-images.ts`). Ablage im Bucket `slides` unter `<user_id>/…` mit Zugriffsregel „nur Eigentümer“ und kurzlebigen signierten Links. Kein öffentlicher Bucket, keine öffentlichen URLs.
 - **Keine Secrets im Code oder im Repo.** `.env*` ist ignoriert. Die Web-App kennt nur den
   öffentlichen Supabase-Schlüssel; der Service-Role-Schlüssel gehört ausschließlich in
   `pipeline/.env` bzw. kommt lokal aus `supabase status`.

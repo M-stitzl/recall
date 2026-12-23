@@ -349,6 +349,80 @@ test("Bildkarte: verdecktes Element auf der Vorderseite, aufgedeckt auf der Rüc
   expect(results.foreign).not.toBe(200);
 });
 
+test("Eigene Bilder: beim Bearbeiten hinzufügen, anzeigen und wieder entfernen", async ({ page }) => {
+  const admin = getAdmin();
+  const file = path.join(__dirname, "../public/icons/icon-512.png");
+  const { error } = await admin.rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: makeNotes("E2E Bilder", 1).slice(0, 1),
+  });
+  if (error) throw error;
+  const saved = async () => {
+    const { data } = await admin.from("notes").select("id, images").eq("user_id", userId).single();
+    return data as { id: string; images: { path: string; side: string }[] };
+  };
+  const exists = async (objectPath: string) =>
+    (await admin.storage.from("slides").download(objectPath)).error === null;
+
+  await login(page);
+  await page.goto("/study");
+  await page.getByRole("button", { name: "Antwort zeigen" }).click();
+  await page.getByTestId("card-edit").click();
+  await page.getByLabel("Bild zur Vorderseite hinzufügen").setInputFiles(file);
+  await expect(page.getByTestId("images-front").getByTestId("image-draft")).toHaveCount(1);
+
+  // Screenshot aus der Zwischenablage landet auf der Rückseite, wenn der Cursor dort steht.
+  await page.locator("#note-back").evaluate(async (field) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 3000;
+    canvas.height = 1000;
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), "image/png"));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], "screenshot.png", { type: "image/png" }));
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByTestId("images-back").getByTestId("image-draft")).toHaveCount(1);
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByTestId("edit-panel")).toHaveCount(0);
+
+  // Sofort auf der Karte sichtbar, das große Bild verkleinert.
+  await expect(page.getByTestId("card-images-front").locator("img")).toBeVisible();
+  const back = page.getByTestId("card-images-back").locator("img");
+  await expect(back).toBeVisible();
+  await expect.poll(() => back.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2000);
+
+  const first = await saved();
+  expect(first.images.map((image) => image.side)).toEqual(["front", "back"]);
+  for (const image of first.images) expect(image.path.startsWith(`${userId}/karten/`)).toBe(true);
+
+  // Nach dem Neuladen: Vorderseite zeigt nur ihr Bild, die Rückseite erst nach dem Aufdecken.
+  await page.reload();
+  await expect(page.getByTestId("card-images-front").locator("img")).toBeVisible();
+  await expect(page.getByTestId("card-images-back")).toHaveCount(0);
+
+  // Entfernen in der Kursansicht löscht auch die Datei.
+  await page.goto("/courses");
+  await page.getByRole("link", { name: /E2E Bilder/ }).click();
+  const row = page.getByRole("listitem").filter({ hasText: "Testfrage 1" });
+  await expect(row).toContainText("2 Bilder");
+  await row.hover();
+  await row.getByRole("button", { name: "Bearbeiten" }).click();
+  await page.getByRole("button", { name: "Bild 1 (Vorderseite) entfernen" }).click();
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(row).toContainText("1 Bild");
+  await expect.poll(async () => (await saved()).images.length).toBe(1);
+  await expect.poll(() => exists(first.images[0].path)).toBe(false);
+  expect(await exists(first.images[1].path)).toBe(true);
+
+  // Pfade außerhalb des eigenen Ordners lehnt die Datenbank ab.
+  const foreign = await admin
+    .from("notes")
+    .update({ images: [{ path: "00000000-0000-0000-0000-000000000000/karten/a.png", side: "front" }] })
+    .eq("id", first.id);
+  expect(foreign.error?.message).toContain("notes_images_valid");
+});
+
 test("Bildpfade in fremden Ordnern werden beim Import abgelehnt", async () => {
   const { error } = await getAdmin().rpc("import_notes_for", {
     p_user: userId,
@@ -504,7 +578,7 @@ test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async
 
   // Bearbeiten während des Lernens: Änderung erscheint sofort und landet in der Note.
   await page.getByTestId("card-edit").click();
-  await page.getByTestId("edit-panel").getByLabel(/Rückseite/).fill("D/V = 0.40 (40 %)");
+  await page.getByTestId("edit-panel").getByRole("textbox", { name: "Rückseite" }).fill("D/V = 0.40 (40 %)");
   await page.getByTestId("edit-panel").getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByTestId("edit-panel")).toHaveCount(0);
   await expect(page.getByTestId("answer")).toContainText("D/V = 0.40 (40 %)");

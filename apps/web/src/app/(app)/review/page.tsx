@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, useEffectEvent } from "react";
 import { CardText } from "@/components/card-text";
-import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
+import { CardImages, ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { NoteForm } from "@/components/note-form";
 import { SlideImage } from "@/components/slide-image";
 import { SourceViewer } from "@/components/source-viewer";
 import { Badge, EmptyState, ErrorNote, Loading, PageHeader } from "@/components/ui";
-import { approveAllDrafts, fetchDrafts, updateNote, type NoteContent } from "@/lib/data";
+import { approveAllDrafts, fetchDrafts, noteContent, updateNote, type NoteContent } from "@/lib/data";
 import { errorMessage, useQuery } from "@/lib/hooks";
 import type { NoteFormat, NoteWithContext } from "@/lib/types";
 import { clozeOrdinals } from "@recall/schema";
@@ -298,16 +298,7 @@ function Review() {
         {mode === "edit" ? (
           <NoteForm
             key={note.id}
-            initial={{
-              type: note.type,
-              front: note.front,
-              back: note.back,
-              extra: note.extra,
-              source_ref: note.source_ref,
-              tags: note.tags,
-              priority: note.priority,
-              relevance: note.relevance,
-            }}
+            initial={noteContent(note)}
             submitLabel="Speichern und annehmen"
             onSubmit={saveAndApprove}
             onCancel={() => setMode("view")}
@@ -326,6 +317,7 @@ function Review() {
             )}
             {note.format === "falle" && <ClaimLabel />}
             <CardText text={note.front} highlightAll={isCloze} />
+            <CardImages images={note.images} side="front" />
             {note.steps && <StepList steps={note.steps} />}
             {note.format === "falle" && note.verdict !== null && <VerdictNote verdict={note.verdict} />}
             {note.back.trim() && (
@@ -334,6 +326,7 @@ function Review() {
                 <CardText text={note.back} />
               </>
             )}
+            <CardImages images={note.images} side="back" />
             {note.extra.trim() && (
               <CardText text={note.extra} className="mt-4 !text-base text-muted" />
             )}

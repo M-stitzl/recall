@@ -1,4 +1,24 @@
 import { CardText } from "@/components/card-text";
+import { SlideImage } from "@/components/slide-image";
+import type { ImageSide, NoteImage } from "@/lib/types";
+
+/** Eigene Bilder einer Kartenseite. */
+export function CardImages({ images, side }: { images: NoteImage[]; side: ImageSide }) {
+  const own = images.filter((image) => image.side === side);
+  if (own.length === 0) return null;
+  return (
+    <div className="mt-5 flex flex-col gap-4" data-testid={`card-images-${side}`}>
+      {own.map((image, index) => (
+        <SlideImage
+          key={image.path}
+          path={image.path}
+          alt={`Eigenes Bild ${index + 1} zur ${side === "front" ? "Vorderseite" : "Rückseite"}`}
+          natural
+        />
+      ))}
+    </div>
+  );
+}
 
 /** Lösungsschritte einer Rechnung; `shown` begrenzt die sichtbaren Schritte (Lernsession). */
 export function StepList({ steps, shown = steps.length }: { steps: string[]; shown?: number }) {

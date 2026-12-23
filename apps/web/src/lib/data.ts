@@ -1,3 +1,4 @@
+import { removeNoteImages } from "./note-images";
 import { getSupabase } from "./supabase";
 import { endOfLocalDay, startOfLocalDay } from "./queue";
 import { planNewCards, type NewCardPlan } from "./plan";
@@ -75,11 +76,16 @@ export async function saveCourse(input: CourseInput, id?: string): Promise<void>
 }
 
 export async function deleteCourse(id: string): Promise<void> {
-  unwrap(await getSupabase().from("courses").delete().eq("id", id).select("id"));
+  const supabase = getSupabase();
+  const notes = unwrap(
+    await supabase.from("notes").select("images").eq("course_id", id).neq("images", "[]").limit(1000),
+  ) as Pick<Note, "images">[];
+  unwrap(await supabase.from("courses").delete().eq("id", id).select("id"));
+  await removeNoteImages(notes.flatMap((note) => note.images));
 }
 
 const NOTE_COLUMNS =
-  "id, course_id, source_id, type, front, back, extra, source_ref, tags, priority, status, origin, reject_reason, ai_flags, format, relevance, image_path, occlusion, source_view, steps, verdict, created_at";
+  "id, course_id, source_id, type, front, back, extra, source_ref, tags, priority, status, origin, reject_reason, ai_flags, format, relevance, image_path, occlusion, source_view, steps, verdict, images, created_at";
 
 export type ChapterRef = { courseId: string; chapter: string };
 
@@ -141,8 +147,14 @@ export async function fetchCourseNotes(courseId: string): Promise<Note[]> {
 
 export type NoteContent = Pick<
   Note,
-  "type" | "front" | "back" | "extra" | "source_ref" | "tags" | "priority" | "relevance"
+  "type" | "front" | "back" | "extra" | "source_ref" | "tags" | "priority" | "relevance" | "images"
 >;
+
+/** Bearbeitbare Felder einer Note (Startwerte des Formulars). */
+export function noteContent(note: Note): NoteContent {
+  const { type, front, back, extra, source_ref, tags, priority, relevance, images } = note;
+  return { type, front, back, extra, source_ref, tags, priority, relevance, images };
+}
 
 export async function updateNote(
   id: string,
@@ -176,7 +188,10 @@ export async function createNote(courseId: string, content: NoteContent): Promis
 }
 
 export async function deleteNote(id: string): Promise<void> {
-  unwrap(await getSupabase().from("notes").delete().eq("id", id).select("id"));
+  const deleted = unwrap(
+    await getSupabase().from("notes").delete().eq("id", id).select("images"),
+  ) as Pick<Note, "images">[];
+  await removeNoteImages(deleted.flatMap((note) => note.images));
 }
 
 export async function importNotes(notes: unknown[]): Promise<{ inserted: number; duplicates: number }> {

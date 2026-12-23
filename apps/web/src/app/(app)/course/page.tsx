@@ -14,6 +14,7 @@ import {
   fetchCourseNotes,
   fetchCourses,
   saveCourse,
+  noteContent,
   updateNote,
 } from "@/lib/data";
 import { errorMessage, useQuery } from "@/lib/hooks";
@@ -181,16 +182,7 @@ function CourseDetail() {
         <div className="sheet mb-8 p-5">
           <NoteForm
             key={panel.note.id}
-            initial={{
-              type: panel.note.type,
-              front: panel.note.front,
-              back: panel.note.back,
-              extra: panel.note.extra,
-              source_ref: panel.note.source_ref,
-              tags: panel.note.tags,
-              priority: panel.note.priority,
-              relevance: panel.note.relevance,
-            }}
+            initial={noteContent(panel.note)}
             submitLabel="Speichern"
             onCancel={() => setPanel({ kind: "none" })}
             onSubmit={async (content) => {
@@ -253,6 +245,9 @@ function CourseDetail() {
                   {STATUS_LABEL[note.status]}
                 </Badge>
                 <Badge>{note.format ? FORMAT_LABEL[note.format] : note.type === "cloze" ? "Cloze" : "Basic"}</Badge>
+                {note.images.length > 0 && (
+                  <Badge>{note.images.length === 1 ? "1 Bild" : `${note.images.length} Bilder`}</Badge>
+                )}
                 {note.source_ref && <span className="text-xs text-muted">{note.source_ref}</span>}
                 {note.status === "rejected" && note.reject_reason && (
                   <span className="text-xs text-muted">Grund: {note.reject_reason}</span>

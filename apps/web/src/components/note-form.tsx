@@ -1,9 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type ClipboardEvent, type FormEvent } from "react";
 import { clozeOrdinals } from "@recall/schema";
 import type { NoteContent } from "@/lib/data";
+import { MAX_NOTE_IMAGES, prepareImage, removeNoteImages, uploadNoteImage } from "@/lib/note-images";
+import type { ImageSide } from "@/lib/types";
 import { CardText } from "./card-text";
+import { NoteImageField, type DraftImage } from "./note-image-field";
 
 export const EMPTY_NOTE: NoteContent = {
   type: "basic",
@@ -14,14 +17,17 @@ export const EMPTY_NOTE: NoteContent = {
   tags: [],
   priority: "mittel",
   relevance: "",
+  images: [],
 };
 
-function validate(note: NoteContent): string | null {
+function validate(note: NoteContent, hasBackImage: boolean): string | null {
   if (!note.front.trim()) return "Die Vorderseite darf nicht leer sein.";
   if (note.type === "cloze" && clozeOrdinals(note.front).length === 0) {
     return "Eine Cloze-Karte braucht mindestens eine Lücke, z. B. {{c1::Antwort}}.";
   }
-  if (note.type === "basic" && !note.back.trim()) return "Die Rückseite darf nicht leer sein.";
+  if (note.type === "basic" && !note.back.trim() && !hasBackImage) {
+    return "Die Rückseite braucht einen Text oder ein Bild.";
+  }
   return null;
 }
 
@@ -35,6 +41,10 @@ type Props = {
 export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
   const [note, setNote] = useState<NoteContent>(initial);
   const [tagText, setTagText] = useState(initial.tags.join(", "));
+  const [images, setImages] = useState<DraftImage[]>(() =>
+    initial.images.map((image) => ({ ...image, key: image.path })),
+  );
+  const [preparing, setPreparing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -42,8 +52,39 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
     setNote((previous) => ({ ...previous, ...change }));
   }
 
+  /** Bereitet Bilder vor und merkt sie vor; hochgeladen wird erst beim Speichern. */
+  async function addImages(files: File[], side: ImageSide) {
+    if (files.length === 0) return;
+    if (images.length + files.length > MAX_NOTE_IMAGES) {
+      setError(`Höchstens ${MAX_NOTE_IMAGES} Bilder pro Karte.`);
+      return;
+    }
+    setError(null);
+    setPreparing(true);
+    try {
+      for (const file of files) {
+        const blob = await prepareImage(file);
+        setImages((previous) => [...previous, { key: crypto.randomUUID(), side, blob }]);
+      }
+    } catch (imageError) {
+      setError(imageError instanceof Error ? imageError.message : String(imageError));
+    } finally {
+      setPreparing(false);
+    }
+  }
+
+  /** Screenshot mit Strg+V: kommt auf die Vorderseite, wenn der Cursor dort steht, sonst auf die Rückseite. */
+  function paste(event: ClipboardEvent) {
+    const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+    // Text aus Word & Co. bringt oft zusätzlich ein Bild mit – dann ist der Text gemeint.
+    if (files.length === 0 || busy || preparing || event.clipboardData.getData("text/plain")) return;
+    event.preventDefault();
+    void addImages(files, (event.target as HTMLElement).id === "note-front" ? "front" : "back");
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || preparing) return;
     const result: NoteContent = {
       ...note,
       front: note.front.trim(),
@@ -52,7 +93,7 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
         .map((tag) => tag.trim())
         .filter(Boolean),
     };
-    const problem = validate(result);
+    const problem = validate(result, images.some((image) => image.side === "back"));
     if (problem) {
       setError(problem);
       return;
@@ -60,7 +101,20 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await onSubmit(result);
+      const saved: NoteContent["images"] = [];
+      for (const image of images) {
+        let path = image.path;
+        if (!path && image.blob) {
+          const uploaded = await uploadNoteImage(image.blob);
+          path = uploaded;
+          // Schlägt danach etwas fehl, lädt der nächste Versuch dieses Bild nicht noch einmal hoch.
+          setImages((previous) => previous.map((item) => (item.key === image.key ? { ...item, path: uploaded } : item)));
+        }
+        if (path) saved.push({ path, side: image.side });
+      }
+      await onSubmit({ ...result, images: saved });
+      // Erst löschen, wenn die Karte ohne die Bilder gespeichert ist.
+      void removeNoteImages(initial.images.filter((old) => !saved.some((image) => image.path === old.path)));
     } catch (submitError) {
       const message = submitError instanceof Error ? submitError.message : String(submitError);
       setError(
@@ -73,10 +127,18 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
     }
   }
 
+  const imageField = {
+    images,
+    disabled: busy || preparing,
+    onAdd: (files: File[], side: ImageSide) => void addImages(files, side),
+    onRemove: (key: string) => setImages((previous) => previous.filter((image) => image.key !== key)),
+  };
+
   return (
     <form
       onSubmit={submit}
       className="space-y-4"
+      onPaste={paste}
       onKeyDown={(event) => {
         if (event.key === "Escape" && onCancel) {
           event.preventDefault();
@@ -128,6 +190,7 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
           value={note.front}
           onChange={(e) => patch({ front: e.target.value })}
         />
+        <NoteImageField side="front" {...imageField} />
       </div>
 
       <div>
@@ -141,6 +204,7 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
           value={note.back}
           onChange={(e) => patch({ back: e.target.value })}
         />
+        <NoteImageField side="back" {...imageField} />
       </div>
 
       <div>
@@ -200,14 +264,14 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
 
       <p className="text-xs text-muted">
         Formeln mit <code>$…$</code> oder <code>$$…$$</code> (LaTeX). Speichern mit <kbd>Strg</kbd>+
-        <kbd>Enter</kbd>.
+        <kbd>Enter</kbd>. Screenshots lassen sich mit <kbd>Strg</kbd>+<kbd>V</kbd> einfügen.
       </p>
 
       {error && <p role="alert" className="text-sm text-again">{error}</p>}
 
       <div className="flex gap-2">
-        <button type="submit" className="btn btn-primary" disabled={busy}>
-          {busy ? "Speichert …" : submitLabel}
+        <button type="submit" className="btn btn-primary" disabled={busy || preparing}>
+          {busy ? "Speichert …" : preparing ? "Bild wird vorbereitet …" : submitLabel}
         </button>
         {onCancel && (
           <button type="button" className="btn" onClick={onCancel}>

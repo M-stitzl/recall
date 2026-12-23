@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { CardText } from "@/components/card-text";
-import { ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
+import { CardImages, ClaimLabel, StepList, VerdictNote } from "@/components/card-parts";
 import { SlideImage, prefetchSlide } from "@/components/slide-image";
 import { NoteForm } from "@/components/note-form";
 import { SourceViewer } from "@/components/source-viewer";
 import { StackStrip } from "@/components/stack-strip";
 import { ErrorNote, Icon, Loading } from "@/components/ui";
-import { fetchNote, fetchStudyData, updateNote, type NoteContent } from "@/lib/data";
+import { fetchNote, fetchStudyData, noteContent, updateNote, type NoteContent } from "@/lib/data";
 import {
   GRADES,
   GRADE_LABELS,
@@ -174,7 +174,10 @@ function StudySession() {
       const updated: StudyCard = { ...card, ...next };
       const queue = requeue(session.queue, updated, now);
       // Folienbilder der nächsten Karten schon anfordern, damit sie ohne Wartezeit erscheinen.
-      queue.slice(0, 3).forEach((item) => prefetchSlide(item.image_path));
+      queue.slice(0, 3).forEach((item) => {
+        prefetchSlide(item.image_path);
+        item.images.forEach((image) => prefetchSlide(image.path));
+      });
       resetCard();
       setSession({
         scheduler: session.scheduler,
@@ -208,16 +211,7 @@ function StudySession() {
       const note = await fetchNote(session.current.note_id);
       setEditing({
         id: note.id,
-        content: {
-          type: note.type,
-          front: note.front,
-          back: note.back,
-          extra: note.extra,
-          source_ref: note.source_ref,
-          tags: note.tags,
-          priority: note.priority,
-          relevance: note.relevance,
-        },
+        content: noteContent(note),
       });
       setCardAction({ busy: false, error: null });
     } catch (editError) {
@@ -241,6 +235,7 @@ function StudySession() {
               source_ref: content.source_ref,
               tags: content.tags,
               note_priority: content.priority,
+              images: content.images,
             }
           : card;
       setSession({
@@ -391,6 +386,7 @@ function StudySession() {
           clozeOrdinal={isCloze ? current.ordinal : undefined}
           revealed={revealed}
         />
+        <CardImages images={current.images} side="front" />
         <StepList steps={steps} shown={stepsShown} />
         {!revealed && !isClaim && (
           <div className="mt-6">
@@ -431,6 +427,7 @@ function StudySession() {
                 <CardText text={current.back} />
               </>
             )}
+            <CardImages images={current.images} side="back" />
             {current.extra.trim() && (
               <CardText text={current.extra} className="mt-5 !text-[1.0625rem] text-muted" />
             )}

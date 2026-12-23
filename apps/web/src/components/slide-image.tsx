@@ -29,9 +29,11 @@ type Props = {
   /** true = Bereich verdeckt (Vorderseite), false = aufgedeckt und markiert (Rückseite). */
   hidden?: boolean;
   alt: string;
+  /** Eigene Bilder: höchstens Originalgröße und Bildschirmhöhe statt voller Breite. */
+  natural?: boolean;
 };
 
-export function SlideImage({ path, occlusion, hidden = false, alt }: Props) {
+export function SlideImage({ path, occlusion, hidden = false, alt, natural = false }: Props) {
   const [state, setState] = useState<{ path: string; url: string | null; error: string | null }>({
     path,
     url: null,
@@ -55,7 +57,7 @@ export function SlideImage({ path, occlusion, hidden = false, alt }: Props) {
   if (current.error) {
     return (
       <p role="alert" className="rounded-lg bg-surface-2 p-4 text-sm text-again">
-        Das Folienbild konnte nicht geladen werden ({current.error}).
+        Das Bild konnte nicht geladen werden ({current.error}).
       </p>
     );
   }
@@ -70,12 +72,12 @@ export function SlideImage({ path, occlusion, hidden = false, alt }: Props) {
     : null;
 
   return (
-    <figure className="relative overflow-hidden rounded-lg border border-border bg-white" data-testid="slide-image">
+    <figure className={`relative overflow-hidden rounded-lg border border-border bg-white ${natural && current.url ? "mx-auto w-fit max-w-full" : ""}`} data-testid="slide-image">
       {current.url ? (
         // eslint-disable-next-line @next/next/no-img-element -- signierte, kurzlebige URL aus dem privaten Speicher
-        <img src={current.url} alt={alt} className="block h-auto w-full" draggable={false} />
+        <img src={current.url} alt={alt} className={natural ? "block h-auto max-h-[70dvh] w-auto max-w-full" : "block h-auto w-full"} draggable={false} />
       ) : (
-        <div className="skeleton aspect-[4/3] w-full rounded-none" aria-label="Folienbild wird geladen" />
+        <div className="skeleton aspect-[4/3] w-full rounded-none" aria-label="Bild wird geladen" />
       )}
       {current.url && box && (
         <div
