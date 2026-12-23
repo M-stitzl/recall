@@ -51,7 +51,10 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   page.on("pageerror", (error) => console.log("Seitenfehler", error.message));
 
   // Steuerbare Uhr: Lernschritte warten wirklich ihre Minuten ab, der Test spult vor.
-  await page.clock.install();
+  // Ab 9 Uhr, damit auch der 4-Stunden-Schritt unabhängig von der Uhrzeit des Testlaufs am selben Tag liegt.
+  const morning = new Date();
+  morning.setHours(9, 0, 0, 0);
+  await page.clock.install({ time: morning });
   await login(page);
 
   // --- Import -------------------------------------------------------------
@@ -124,7 +127,8 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   const card = page.getByTestId("study-card");
   let ratings = 0;
   let sawCloze = false;
-  for (let step = 0; step < 80; step++) {
+  let sawLongWait = false;
+  for (let step = 0; step < 140; step++) {
     const done = page.getByText("Geschafft");
     const show = page.getByRole("button", { name: "Antwort zeigen" });
     const waiting = page.getByTestId("study-waiting");
@@ -132,8 +136,13 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
     if (await done.isVisible()) break;
     if (await waiting.isVisible()) {
       // Nur noch Lernkarten mit späterem Termin: keine wird vorgezogen.
-      await expect(waiting).toContainText("Kurze Pause");
-      await page.clock.fastForward("11:00");
+      await expect(waiting).toContainText(/Kurze Pause|Fürs Erste fertig/);
+      const long = (await waiting.innerText()).includes("Fürs Erste fertig");
+      if (long) {
+        sawLongWait = true;
+        await expect(waiting).toContainText(/um \d\d:\d\d Uhr/);
+      }
+      await page.clock.fastForward(long ? "04:00:00" : "11:00");
       continue;
     }
 
@@ -161,6 +170,7 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   }
   await expect(page.getByText("Geschafft")).toBeVisible();
   expect(sawCloze).toBe(true);
+  expect(sawLongWait).toBe(true); // 4-Stunden-Schritt mit Uhrzeit
   expect(ratings).toBeGreaterThan(20);
 
   // Alle Bewertungen sind angekommen: Log und Kartenzustand stimmen überein.

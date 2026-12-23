@@ -53,8 +53,17 @@ export const MAXIMUM_INTERVAL_DAYS = 14;
 export const EXAM_INTERVAL_SHARE = 0.15;
 export const EXAM_INTERVAL_MIN_DAYS = 3;
 export const EXAM_INTERVAL_MAX_DAYS = 7;
+/**
+ * Lernschritte (Entscheidung vom 23.12.2026: der Nutzer lernt über den ganzen Tag verteilt). Neue Karten
+ * werden am selben Tag nach 4 Stunden noch einmal abgerufen und am nächsten Tag wiederholt:
+ * 10 Min → 4 Std → 1 Tag → 2 → 4 → 7 Tage.
+ */
+const LEARNING_STEPS = ["1m", "10m", "4h"] as const;
+/** „Schwer“ wiederholt den Abstand, nach dem die Karte gerade kam (im ersten Schritt FSRS: 5,5 Min). */
+const HARD_STEP_MINUTES: Record<number, number> = { 1: 10, 2: 240 };
+
 /** Erstes Tagesintervall nach den Lernschritten mit „Gut“ bzw. sofort mit „Einfach“. */
-const GRADUATION_DAYS = 2;
+const GRADUATION_DAYS = 1;
 const EASY_START_DAYS = 3;
 
 const DAY_MS = 86_400_000;
@@ -84,6 +93,7 @@ export async function createScheduler(options: SchedulerOptions): Promise<Schedu
     desiredRetention: options.desired_retention,
     enableFuzz: options.enableFuzz ?? false,
     maximumInterval: MAXIMUM_INTERVAL_DAYS,
+    learningSteps: LEARNING_STEPS,
     // Beim Zurücksetzen („Nochmal“) bleiben Wiederholungen und Fehler gezählt.
     clearStatsOnForget: false,
     ...(options.fsrs_params && options.fsrs_params.length > 0
@@ -134,7 +144,7 @@ function fromFsrsCard(card: FsrsCard, reviewedAt: Date): CardSchedule {
 /**
  * „Nochmal“ bei einer Karte, die die Lernschritte schon verlassen hat (Wiederholung oder
  * Relearning): Sie wird mit ts-fsrs `forget` auf „neu“ zurückgesetzt und durchläuft die
- * anfänglichen Lernschritte (1 Min, 10 Min) von vorn. Zählt als Fehler (lapses + 1).
+ * anfänglichen Lernschritte (1 Min, 10 Min, 4 Std) von vorn. Zählt als Fehler (lapses + 1).
  */
 function againFromStart(scheduler: Scheduler, card: CardSchedule, now: Date): CardSchedule {
   const reset = scheduler.forget({ card: toFsrsCard(card), now });
@@ -164,19 +174,23 @@ function climb(card: CardSchedule, next: CardSchedule, now: Date, cap: number): 
   return inDays(next, Math.max(1, Math.min(next.scheduled_days, ladder, cap)), now);
 }
 
-/** „Einfach“: anderthalbmal so lang wie „Gut“, aus dem ersten Lernschritt direkt 3 Tage. */
-function leap(next: CardSchedule, good: CardSchedule, now: Date, cap: number): CardSchedule {
-  const days = good.state === 2 ? Math.round(good.scheduled_days * 1.5) : EASY_START_DAYS;
+/** „Einfach“: anderthalbmal so lang wie „Gut“, aus den Lernschritten direkt 3 Tage. */
+function leap(card: CardSchedule, next: CardSchedule, good: CardSchedule, now: Date, cap: number): CardSchedule {
+  const days = card.state === 2 ? Math.round(good.scheduled_days * 1.5) : EASY_START_DAYS;
   return inDays(next, Math.min(days, cap), now);
 }
 
 /**
- * „Schwer“: kein Fortschritt. Im ersten Lernschritt wiederholt FSRS den Schritt von selbst. Danach kommt
+ * „Schwer“: kein Fortschritt. In den Lernschritten wiederholt sie den aktuellen Schritt. Danach kommt
  * die Karte nach der Hälfte des „Gut“-Abstands wieder; `scheduled_days` hält genau diese Hälfte fest
  * (auch 0,5 oder 3,5), damit „Gut“ beim nächsten Mal wieder denselben Abstand ergibt.
  */
-function stayInPlace(next: CardSchedule, good: CardSchedule, now: Date): CardSchedule {
-  if (good.state !== 2) return next;
+function stayInPlace(card: CardSchedule, next: CardSchedule, good: CardSchedule, now: Date): CardSchedule {
+  if (card.state !== 2) {
+    const minutes = HARD_STEP_MINUTES[card.learning_step];
+    if (card.state === 0 || !minutes) return next;
+    return { ...next, due: new Date(now.getTime() + minutes * 60_000).toISOString() };
+  }
   const half = good.scheduled_days / 2;
   return { ...inDays(next, Math.max(1, Math.round(half)), now), scheduled_days: half };
 }
@@ -197,7 +211,7 @@ export function rateCard(
   if (grade === 3) return climb(card, next, now, cap);
   // „Schwer“ und „Einfach“ richten sich nach „Gut“, damit die vier Abstände immer zusammenpassen.
   const good = rateCard(scheduler, card, 3, now, examDate);
-  return grade === 2 ? stayInPlace(next, good, now) : leap(next, good, now, cap);
+  return grade === 2 ? stayInPlace(card, next, good, now) : leap(card, next, good, now, cap);
 }
 
 /** Alle vier möglichen Folgezustände – für die Intervalle unter den Buttons. */

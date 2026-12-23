@@ -38,6 +38,9 @@ const GRADE_STYLE: Record<Grade, string> = {
 /** Antwortzeiten über einer Minute zählen als Pause, nicht als Lernzeit. */
 const MAX_DURATION_MS = 60_000;
 
+/** Ab dieser Wartezeit zeigt die Session eine Uhrzeit statt eines Countdowns (4-Stunden-Schritt). */
+const LONG_WAIT_MS = 20 * 60_000;
+
 const OFFLINE_MESSAGE =
   "Du bist offline. Eine neue Session braucht eine Verbindung – bereits abgegebene Bewertungen sind auf diesem Gerät gespeichert und werden nachgesendet.";
 
@@ -298,19 +301,32 @@ function StudySession() {
   const home = chapter && courseId ? `/chapter?course=${courseId}&scope=${chapter}` : "/";
 
   if (!current && waitingUntil) {
+    const longWait = waitingUntil.getTime() - clock > LONG_WAIT_MS;
     const seconds = Math.max(0, Math.ceil((waitingUntil.getTime() - clock) / 1000));
     return (
       <div className="flex min-h-[70dvh] flex-col justify-center" data-testid="study-waiting">
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-[-0.02em]">
-          Kurze Pause.
+          {longWait ? "Fürs Erste fertig." : "Kurze Pause."}
         </h1>
         <p className="mt-2 text-muted">
           {queue.length} {queue.length === 1 ? "Karte ist" : "Karten sind"} noch in den Lernschritten.
-          Die nächste ist in{" "}
-          <span className="font-semibold text-foreground tabular-nums">
-            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-          </span>{" "}
-          Min dran – genau nach dem Abstand, den du gewählt hast.
+          {longWait ? (
+            <>
+              Die nächste ist um{" "}
+              <span className="font-semibold text-foreground tabular-nums">
+                {waitingUntil.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr
+              </span>{" "}
+              dran. Schau danach noch einmal vorbei.
+            </>
+          ) : (
+            <>
+              Die nächste ist in{" "}
+              <span className="font-semibold text-foreground tabular-nums">
+                {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+              </span>{" "}
+              Min dran – genau nach dem Abstand, den du gewählt hast.
+            </>
+          )}
         </p>
         <div className="mt-8 flex gap-2">
           <Link href={home} className="btn">
