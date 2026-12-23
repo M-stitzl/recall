@@ -5,7 +5,6 @@ import { clozeOrdinals } from "@recall/schema";
 import type { NoteContent } from "@/lib/data";
 import { MAX_NOTE_IMAGES, prepareImage, removeNoteImages, uploadNoteImage } from "@/lib/note-images";
 import type { ImageSide } from "@/lib/types";
-import { CardText } from "./card-text";
 import { NoteImageField, type DraftImage } from "./note-image-field";
 
 export const EMPTY_NOTE: NoteContent = {
@@ -40,7 +39,6 @@ type Props = {
 
 export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
   const [note, setNote] = useState<NoteContent>(initial);
-  const [tagText, setTagText] = useState(initial.tags.join(", "));
   const [images, setImages] = useState<DraftImage[]>(() =>
     initial.images.map((image) => ({ ...image, key: image.path })),
   );
@@ -88,10 +86,6 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
     const result: NoteContent = {
       ...note,
       front: note.front.trim(),
-      tags: tagText
-        .split(",")
-        .map((tag) => tag.trim())
-        .filter(Boolean),
     };
     const problem = validate(result, images.some((image) => image.side === "back"));
     if (problem) {
@@ -217,55 +211,6 @@ export function NoteForm({ initial, submitLabel, onSubmit, onCancel }: Props) {
           onChange={(e) => patch({ extra: e.target.value })}
         />
       </div>
-
-      <div>
-        <label htmlFor="note-relevance" className="label">Warum prüfungsrelevant? (optional, 1 Satz)</label>
-        <input
-          id="note-relevance"
-          className="field"
-          value={note.relevance}
-          onChange={(e) => patch({ relevance: e.target.value })}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="note-source" className="label">Quelle (z. B. Folie 12)</label>
-          <input
-            id="note-source"
-            className="field"
-            value={note.source_ref}
-            onChange={(e) => patch({ source_ref: e.target.value })}
-          />
-        </div>
-        <div>
-          <label htmlFor="note-tags" className="label">Tags (mit Komma)</label>
-          <input
-            id="note-tags"
-            className="field"
-            value={tagText}
-            onChange={(e) => setTagText(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {note.front.trim() && (
-        <div className="rounded-xl border border-dashed border-border p-4">
-          <p className="label">Vorschau</p>
-          <CardText text={note.front} highlightAll={note.type === "cloze"} />
-          {note.back.trim() && (
-            <>
-              <hr className="my-3 border-border" />
-              <CardText text={note.back} />
-            </>
-          )}
-        </div>
-      )}
-
-      <p className="text-xs text-muted">
-        Formeln mit <code>$…$</code> oder <code>$$…$$</code> (LaTeX). Speichern mit <kbd>Strg</kbd>+
-        <kbd>Enter</kbd>. Screenshots lassen sich mit <kbd>Strg</kbd>+<kbd>V</kbd> einfügen.
-      </p>
 
       {error && <p role="alert" className="text-sm text-again">{error}</p>}
 
