@@ -111,6 +111,8 @@ function TaskSet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Neuer Durchgang = neue Aufgaben-Instanzen, sonst bleibt der getippte Text im Zahlenfeld stehen.
+  const [round, setRound] = useState(0);
 
   const scores = tasks.map((task) => scoreTask(task, responses[task.id] ?? {}));
   const ungraded = scores.filter((s) => !s.graded).length;
@@ -146,7 +148,7 @@ function TaskSet({
     <div className="space-y-4">
       {tasks.map((task, index) => (
         <TaskView
-          key={task.id}
+          key={`${task.id}-${round}`}
           task={task}
           number={index + 1}
           response={responses[task.id] ?? {}}
@@ -170,6 +172,7 @@ function TaskSet({
               className="btn btn-sm"
               onClick={() => {
                 setResponses({});
+                setRound((value) => value + 1);
                 setRevealed(false);
                 setSaved(false);
               }}

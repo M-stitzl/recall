@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cliPath, findUserId, parseTarget, supabase } from "./supabase-cli";
+import { cliPath, findUserId, literal, parseTarget, query, supabase } from "./supabase-cli";
 
 /**
  * Lädt Dateien von Karten in den privaten Speicher und trägt die Speicherpfade ein:
@@ -45,7 +45,12 @@ if (files.length === 0) {
 const target = parseTarget(args);
 const invokedFrom = process.env.INIT_CWD ?? process.cwd();
 
+/** Netzwerkaussetzer nicht gleich als Fehler werten: so oft wird ein Upload versucht. */
+const ATTEMPTS = 4;
+
 let userId: string | null = null;
+/** Dateien, die schon im Speicher liegen (Pfad = Inhalts-Hash, also dieselbe Datei). */
+let existing = new Set<string>();
 const uploaded = new Map<string, string>();
 let uploads = 0;
 
@@ -62,19 +67,39 @@ function upload(local: string): string {
     console.error(`Dateityp nicht erlaubt: ${local}`);
     process.exit(1);
   }
-  userId ??= findUserId(target);
+  if (!userId) {
+    userId = findUserId(target);
+    const rows = query<{ name: string }>(
+      `select name from storage.objects where bucket_id = 'slides' and name like ${literal(`${userId}/%`)};`,
+      target,
+    );
+    existing = new Set(rows.map((row) => row.name));
+  }
   const hash = createHash("sha256").update(readFileSync(local)).digest("hex");
   const remote = `${userId}/${hash}${extension}`;
-  try {
-    supabase(["storage", "cp", cliPath(local), `ss:///slides/${remote}`, `--${target}`, "--experimental", "--content-type", contentType]);
-    uploads += 1;
-    console.log(`↑ ${path.basename(local)}`);
-  } catch (error) {
-    // Der Pfad ist der Inhalts-Hash: liegt er schon dort (z. B. als Quelle einer Karte), ist es dieselbe Datei.
-    const { stdout, stderr, message } = error as { stdout?: unknown; stderr?: unknown; message?: unknown };
-    const output = `${String(stdout ?? "")}${String(stderr ?? "")}${String(message ?? "")}`;
-    if (!output.includes("KeyAlreadyExists")) throw error;
+  if (existing.has(remote)) {
     console.log(`= ${path.basename(local)} (schon vorhanden)`);
+    uploaded.set(local, remote);
+    return remote;
+  }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      supabase(["storage", "cp", cliPath(local), `ss:///slides/${remote}`, `--${target}`, "--experimental", "--content-type", contentType]);
+      uploads += 1;
+      console.log(`↑ ${path.basename(local)}`);
+      break;
+    } catch (error) {
+      // Liegt der Pfad schon dort (z. B. als Quelle einer Karte), ist es dieselbe Datei.
+      const { stdout, stderr, message } = error as { stdout?: unknown; stderr?: unknown; message?: unknown };
+      const output = `${String(stdout ?? "")}${String(stderr ?? "")}${String(message ?? "")}`;
+      if (output.includes("KeyAlreadyExists")) {
+        console.log(`= ${path.basename(local)} (schon vorhanden)`);
+        break;
+      }
+      if (attempt >= ATTEMPTS || !/TransportError|NetworkError|timeout|ECONN|ENOTFOUND/i.test(output)) throw error;
+      console.log(`… ${path.basename(local)}: Netzwerkfehler, Versuch ${attempt + 1} von ${ATTEMPTS}`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, attempt * 2000);
+    }
   }
   uploaded.set(local, remote);
   return remote;

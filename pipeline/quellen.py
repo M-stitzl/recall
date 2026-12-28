@@ -3,7 +3,7 @@
     pipeline/.venv/Scripts/python pipeline/quellen.py "kurse/<Kurs>/_karten/<Datei>.notes.json" [weitere …]
 
 Für jede Note wird `source_ref` gelesen und `source_view` in die notes-Datei geschrieben:
-  - „Folie 14“, „Folie 18–20“  → die ganze(n) Folie(n) als Bild (bei Bereichen höchstens 4).
+  - „Folie 14“, „Folie 18–20“, „Folie 2, 16“ → die ganze(n) Folie(n) als Bild (höchstens 4).
     Die Nummer ist die **gedruckte** Foliennummer; bei animierten Decks wird der letzte
     Animationsschritt dieser Folie genommen.
   - „…; Übung 1 F14“           → zusätzlich Folie 14 der Lösung zu Übung 1 (falls im Kurs vorhanden).
@@ -61,12 +61,15 @@ def printed_numbers(pdf: Path) -> dict[int, int]:
 
 
 def slide_numbers(ref: str) -> list[int]:
-    match = re.match(r"\s*Folie\s+(\d+)(?:\s*[–-]\s*(\d+))?", ref)
+    """„Folie 14“, „Folie 18–20“, „Folie 2, 16“ → Foliennummern (höchstens MAX_PAGES)."""
+    part = r"\d+(?:\s*[–-]\s*\d+)?"
+    match = re.match(rf"\s*Folie\s+({part}(?:\s*,\s*{part})*)", ref)
     if not match:
         return []
-    start = int(match.group(1))
-    end = int(match.group(2) or start)
-    return list(range(start, min(end, start + MAX_PAGES - 1) + 1))
+    numbers: list[int] = []
+    for start, end in re.findall(r"(\d+)(?:\s*[–-]\s*(\d+))?", match.group(1)):
+        numbers.extend(range(int(start), int(end or start) + 1))
+    return numbers[:MAX_PAGES]
 
 
 def render(pdf: Path, page_number: int, out_dir: Path) -> Path:

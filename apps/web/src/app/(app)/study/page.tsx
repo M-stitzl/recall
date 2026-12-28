@@ -514,10 +514,10 @@ function StudySession() {
           </div>
         ) : isClaim ? (
           <div className="grid grid-cols-2 gap-2" role="group" aria-label="Ist die Aussage richtig?">
-            <button type="button" className="btn h-16 text-base" onClick={() => judge(true)} data-testid="judge-true">
+            <button type="button" className="btn btn-judge h-16 text-base" onClick={() => judge(true)} data-testid="judge-true">
               Richtig
             </button>
-            <button type="button" className="btn h-16 text-base" onClick={() => judge(false)} data-testid="judge-false">
+            <button type="button" className="btn btn-judge h-16 text-base" onClick={() => judge(false)} data-testid="judge-false">
               Falsch
             </button>
           </div>

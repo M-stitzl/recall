@@ -655,6 +655,50 @@ test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async
   await expect.poll(() => count("review_logs")).toBe(1);
 });
 
+test("Falle: Richtig/Falsch ist bei der nächsten Karte nicht mehr markiert", async ({ page }) => {
+  const course = "E2E Falle Markierung";
+  const claim = (front: string) => ({
+    course,
+    source: "VL01.pdf",
+    source_ref: "Folie 4",
+    type: "basic",
+    format: "falle",
+    verdict: false,
+    front,
+    back: "False.",
+    priority: "hoch",
+    tags: [],
+    warum_relevant: "Testkarte für die E2E-Tests.",
+  });
+  const { error } = await getAdmin().rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: [claim("Claim one."), claim("Claim two.")],
+  });
+  if (error) throw error;
+  const { data: row } = await getAdmin().from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+
+  await login(page);
+  await page.goto(`/study?course=${row!.id}`);
+  const touch = test.info().project.name === "mobile";
+  const press = (id: string) => (touch ? page.getByTestId(id).tap() : page.getByTestId(id).click());
+  const look = (id: string) =>
+    page.getByTestId(id).evaluate((element) => {
+      const style = getComputedStyle(element);
+      return `${style.backgroundColor} ${style.borderColor}`;
+    });
+
+  const front = page.getByTestId("study-card").getByText(/^Claim (one|two)\.$/);
+  const first = (await front.textContent())!;
+  await press("judge-true");
+  await press("grade-1");
+  // Der Zeiger steht noch dort, wo jetzt „Richtig“ der nächsten Karte liegt.
+  await expect(front).not.toHaveText(first);
+  await expect(page.getByTestId("judge-true")).toBeVisible();
+  await page.waitForTimeout(400); // Farbübergang der Buttons abwarten
+  expect(await look("judge-true")).toBe(await look("judge-false"));
+});
+
 test("Zusammenfassung: Import per RPC, Ersetzen und Anzeige mit Inhaltsverzeichnis", async ({ page }) => {
   const course = "E2E Zusammenfassung";
   const text = (topic: string) =>
@@ -874,7 +918,10 @@ test("Kapitelpfad: Vortest → Lesen → leeres Blatt → Kapitelkarten → Aufg
   // Nach dem Speichern bleibt das Ergebnis stehen (kein Neuaufbau, kein Zuklappen)
   await expect(exercise.getByRole("button", { name: /Aufgabe.*\(erledigt\)/ })).toBeVisible();
   await expect(exercise.getByTestId("taskset-result")).toBeVisible();
-  await expect(exercise.getByRole("button", { name: "Nochmal rechnen" })).toBeVisible();
+  // Neuer Durchgang: alle Eingaben leer
+  await exercise.getByRole("button", { name: "Nochmal rechnen" }).click();
+  await expect(exercise.getByLabel("Ergebnis")).toHaveValue("");
+  await expect(exercise.getByLabel("Deine Antwort")).toHaveValue("");
 
   await page.goto(`/course?id=${courseId}`);
   await expect(page.getByText("1 von 2 Kapiteln durch")).toBeVisible();
