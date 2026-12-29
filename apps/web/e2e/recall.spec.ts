@@ -484,6 +484,12 @@ test("Quelle anzeigen: ganze Folie bzw. Textabschnitt per Button", async ({ page
     p_notes: [
       note("Card with slide?", { items: [{ kind: "image", label: "Folie 7", path: slidePath }] }),
       note("Card with text?", { items: [{ kind: "text", label: "Lernpfad: Step 2", path: textPath }] }),
+      note("Card with both?", {
+        items: [
+          { kind: "text", label: "Lernpfad: Step 2", path: textPath },
+          { kind: "image", label: "PINOVA, Folie 7", path: slidePath },
+        ],
+      }),
     ],
   });
   if (error) throw error;
@@ -491,13 +497,20 @@ test("Quelle anzeigen: ganze Folie bzw. Textabschnitt per Button", async ({ page
   await login(page);
   await page.goto("/study");
   const seen = new Set<string>();
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     await page.getByRole("button", { name: "Antwort zeigen" }).click();
     // Vor dem Aufklappen ist keine Quelle geladen.
     await expect(page.getByTestId("source-panel")).toHaveCount(0);
     const front = (await page.getByTestId("study-card").innerText()).split("\n")[0];
+    if (front.includes("both")) {
+      // Folie und Text: ein Button für beides, die Folie steht oben.
+      await expect(page.getByTestId("source-toggle")).toHaveText("Folie und Text anzeigen");
+    }
     await page.getByTestId("source-toggle").click();
-    if (front.includes("slide")) {
+    if (front.includes("both")) {
+      await expect(page.getByTestId("source-panel").locator("figcaption")).toHaveText(["PINOVA, Folie 7", "Lernpfad: Step 2"]);
+      seen.add("both");
+    } else if (front.includes("slide")) {
       await expect(page.getByTestId("source-panel").getByTestId("slide-image").locator("img")).toBeVisible();
       await expect(page.getByTestId("source-panel")).toContainText("Folie 7");
       seen.add("slide");
@@ -510,7 +523,7 @@ test("Quelle anzeigen: ganze Folie bzw. Textabschnitt per Button", async ({ page
     await expect(page.getByTestId("source-panel")).toHaveCount(0);
     await page.getByTestId("grade-4").click();
   }
-  expect([...seen].sort()).toEqual(["slide", "text"]);
+  expect([...seen].sort()).toEqual(["both", "slide", "text"]);
 });
 
 test("Folie lädt nicht: automatisch neu versuchen, sonst Fehlermeldung statt weißer Fläche", async ({ page }) => {

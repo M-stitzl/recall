@@ -8,6 +8,7 @@ Für jede Note wird `source_ref` gelesen und `source_view` in die notes-Datei ge
     Animationsschritt dieser Folie genommen.
   - „…; Übung 1 F14“           → zusätzlich Folie 14 der Lösung zu Übung 1 (falls im Kurs vorhanden).
   - „Step 2“, „Wrap-up“        → der Abschnitt des Lernpfad-Buchs (Markdown) als Text.
+  - „…; PINOVA Folie 27, 29“   → zusätzlich diese Folien des PINOVA-Gastvortrags.
   - Excel-Quelle               → der Abschnitt des Blatts aus dem Extrakt als Text.
 Bilder und Texte landen in kurse/<Kurs>/_quellen/. Danach hochladen mit
 `pnpm cards:upload-images <notes.json> --linked` (lädt Bildkarten und Quellen hoch).
@@ -145,6 +146,19 @@ def views_for(note: dict, course_dir: Path, notes_dir: Path, sources: dict[str, 
             page = printed_numbers(pdf).get(int(slide))
             if page:
                 items.append({"kind": "image", "label": f"Übung {exercise}, Folie {slide}",
+                              "file": rel(render(pdf, page, out_dir))})
+
+    # Zusatzverweise auf den Gastvortrag: „PINOVA Folie 27, 29“
+    for part in ref.split(";")[1:]:
+        match = re.match(r"\s*PINOVA\s+(Folie\s.+)", part)
+        candidates = [p for p in sources if "PINOVA" in p and p.lower().endswith(".pdf")]
+        if not match or not candidates:
+            continue
+        pdf = course_dir / candidates[0]
+        for number in slide_numbers(match.group(1)):
+            page = printed_numbers(pdf).get(number)
+            if page:
+                items.append({"kind": "image", "label": f"PINOVA, Folie {number}",
                               "file": rel(render(pdf, page, out_dir))})
     return items
 

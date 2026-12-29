@@ -65,7 +65,13 @@ type Props = {
  */
 export function SourceViewer({ view, reference }: Props) {
   const [open, setOpen] = useState(false);
-  const items = view?.items ?? [];
+  const all = view?.items ?? [];
+  // Folien zuerst, der Textabschnitt danach
+  const slides = all.filter((item) => item.kind === "image");
+  const texts = all.filter((item) => item.kind !== "image");
+  const items = [...slides, ...texts];
+  const slideLabel = slides.length > 1 ? `${slides.length} Folien` : "Folie";
+  const label = slides.length === 0 ? "Text" : texts.length > 0 ? `${slideLabel} und Text` : slideLabel;
 
   return (
     <div className="mt-6">
@@ -80,7 +86,7 @@ export function SourceViewer({ view, reference }: Props) {
             data-testid="source-toggle"
           >
             <Icon name={open ? "back" : "forward"} size={16} />
-            {open ? "Quelle ausblenden" : items[0].kind === "text" ? "Text anzeigen" : items.length > 1 ? `${items.length} Folien anzeigen` : "Folie anzeigen"}
+            {open ? "Quelle ausblenden" : `${label} anzeigen`}
           </button>
         )}
       </div>
