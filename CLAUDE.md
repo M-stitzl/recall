@@ -94,6 +94,8 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
 - Die Lernsession rechnet den nächsten Kartenzustand im Browser aus (ts-fsrs) und schreibt
   ihn über den Ausgangskorb (`src/lib/outbox.ts`) in die Datenbank. `review_card` ist über
   die Log-ID idempotent – Retries nach Funklöchern buchen nie doppelt.
+  Die jeweils letzte Bewertung hält `holdReview` zurück, bis die nächste folgt oder die Session verlassen
+  wird; nur so lange geht „Vorherige“ (`undoHeld`). `review_logs` wird dafür nie geändert.
 - **Klausurplan (seit 22.12.2026, `climb`, `leap`, `stayInPlace` in `src/lib/fsrs.ts`):** Intervall = Minimum aus
   FSRS-Vorschlag, Deckel (15 % der Tage bis zur Klausur, 3–7 Tage; ohne Termin 14) und Leiter:
   Lernschritte 1 Min, 10 Min, 4 Std, dann 1 Tag; „Gut“ verdoppelt höchstens (1 → 2 → 4 → 7), „Einfach“ ist das 1,5-Fache von „Gut“. FSRS-Gedächtniswerte bleiben unberührt.
@@ -128,7 +130,9 @@ Alle Farben sind Tokens in `apps/web/src/app/globals.css` (hell und dunkel).
 - **Zustandsfarben** `again`/`hard`/`good`/`easy` nur für Lernzustände und Bewertungen, nie als
   Dekoration.
 - **Signatur:** der Kartenstapel von der Seite (`components/stack-strip.tsx`), ein Strich pro
-  Karte nach Zustand – auf „Heute“, pro Kurs und in der Lernsession.
+  Karte nach Zustand – auf „Heute“ und pro Kurs. In der Lernsession zeigt
+  `components/session-progress.tsx` alle Karten der Session nach Stufe; „noch N“ zählt ohne Karten,
+  die auf den 4-Stunden-Schritt warten (`sessionProgress` in `src/lib/queue.ts`).
 - **Schrift:** Geist für die Oberfläche, Source Serif 4 für Karteninhalte (passt zu KaTeX).
 - **Flächen:** `.sheet` (erhaben) nur für die Karteikarte und Formulare; Listen sind Zeilen mit
   Haarlinien (`.rows`), keine Kachelraster.

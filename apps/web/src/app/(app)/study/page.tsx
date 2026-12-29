@@ -8,7 +8,7 @@ import { CardImages, ClaimLabel, StepList, VerdictNote } from "@/components/card
 import { SlideImage, prefetchSlide } from "@/components/slide-image";
 import { NoteForm } from "@/components/note-form";
 import { SourceViewer } from "@/components/source-viewer";
-import { StackStrip } from "@/components/stack-strip";
+import { SessionProgressBar } from "@/components/session-progress";
 import { ErrorNote, Icon, Loading } from "@/components/ui";
 import { fetchNote, fetchStudyData, noteContent, updateNote, type NoteContent } from "@/lib/data";
 import {
@@ -22,8 +22,8 @@ import {
   type Scheduler,
 } from "@/lib/fsrs";
 import { errorMessage } from "@/lib/hooks";
-import { enqueueReview, flushOutbox, pendingReviews } from "@/lib/outbox";
-import { buildQueue, countQueue, nextLearningDue, pickNext, requeue } from "@/lib/queue";
+import { flushOutbox, holdReview, pendingReviews, releaseHeld, undoHeld } from "@/lib/outbox";
+import { buildQueue, nextLearningDue, pickNext, requeue, sessionProgress } from "@/lib/queue";
 import { getSupabase } from "@/lib/supabase";
 import type { Grade, StudyCard } from "@/lib/types";
 
@@ -48,8 +48,31 @@ type Session = {
   scheduler: Scheduler;
   queue: StudyCard[];
   current: StudyCard | null;
+  /** Abgegebene Bewertungen. */
   done: number;
+  /** Karten, die für heute fertig sind (nächster Termin frühestens morgen). */
+  finished: number;
 };
+
+/** Die letzte Bewertung, solange sie sich zurücknehmen lässt: Karte im Zustand davor und Eingaben. */
+type LastReview = {
+  logId: string;
+  card: StudyCard;
+  /** Zählte die Karte danach als für heute geschafft? */
+  finished: boolean;
+  typed: string;
+  judged: boolean | null;
+  durationMs: number;
+};
+
+function UndoButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn-sm shrink-0" onClick={onClick} data-testid="undo-review">
+      <Icon name="undo" size={16} />
+      Vorherige<span className="sr-only"> Karte neu bewerten</span>
+    </button>
+  );
+}
 
 function StudySession() {
   const params = useSearchParams();
@@ -75,9 +98,10 @@ function StudySession() {
     busy: false,
     error: null,
   });
-  // Uhr für die Wartezeit, wenn nur noch Lernkarten mit späterem Termin übrig sind.
+  // Uhr für Wartezeit und Stufen; läuft nach jeder Bewertung und beim Warten weiter.
   const [clock, setClock] = useState(() => Date.now());
   const shownAt = useRef(0);
+  const [last, setLast] = useState<LastReview | null>(null);
 
   /** Zustand für die nächste Karte zurücksetzen. */
   const resetCard = useCallback(() => {
@@ -93,6 +117,8 @@ function StudySession() {
   const load = useCallback(async () => {
     setError(null);
     setSession(null);
+    setLast(null);
+    releaseHeld();
     // Ohne Netz gar nicht erst auf Zeitüberschreitungen warten.
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       setPending(pendingReviews().length);
@@ -119,7 +145,8 @@ function StudySession() {
         now,
       );
       resetCard();
-      setSession({ scheduler, queue, current: pickNext(queue, now), done: 0 });
+      setClock(now.getTime());
+      setSession({ scheduler, queue, current: pickNext(queue, now), done: 0, finished: 0 });
     } catch (loadError) {
       setError(errorMessage(loadError));
     }
@@ -129,6 +156,27 @@ function StudySession() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- einmaliges Laden beim Öffnen der Session
     void load();
   }, [load]);
+
+  // Session verlassen oder App im Hintergrund: Die zurückgehaltene Bewertung jetzt speichern.
+  useEffect(() => {
+    const save = () => {
+      releaseHeld();
+      setLast(null);
+      void flushOutbox(getSupabase())
+        .then(setPending)
+        .catch(() => setPending(pendingReviews().length));
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") save();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", save);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, []);
 
   const reveal = useCallback(() => {
     if (!session?.current) return;
@@ -161,36 +209,66 @@ function StudySession() {
       const card = session.current;
       const next = rateCard(session.scheduler, card, rating, now, card.exam_date);
 
-      enqueueReview({
-        logId: crypto.randomUUID(),
+      const logId = crypto.randomUUID();
+      const durationMs = Math.min(MAX_DURATION_MS, performance.now() - shownAt.current);
+      holdReview({
+        logId,
         cardId: card.id,
         rating,
         reviewedAt: now.toISOString(),
-        durationMs: Math.min(MAX_DURATION_MS, performance.now() - shownAt.current),
+        durationMs,
         next,
       });
-      setPending(pendingReviews().length);
       void flushOutbox(getSupabase())
         .then(setPending)
         .catch(() => setPending(pendingReviews().length));
 
       const updated: StudyCard = { ...card, ...next };
       const queue = requeue(session.queue, updated, now);
+      const finished = !queue.some((c) => c.id === card.id);
+      setLast({ logId, card, finished, typed, judged, durationMs });
       // Folienbilder der nächsten Karten schon anfordern, damit sie ohne Wartezeit erscheinen.
       queue.slice(0, 3).forEach((item) => {
         prefetchSlide(item.image_path);
         item.images.forEach((image) => prefetchSlide(image.path));
       });
       resetCard();
+      setClock(now.getTime());
       setSession({
         scheduler: session.scheduler,
         queue,
         current: pickNext(queue, now),
         done: session.done + 1,
+        finished: session.finished + (finished ? 1 : 0),
       });
     },
-    [session, revealed, resetCard],
+    [session, revealed, resetCard, typed, judged],
   );
+
+  /** Zurück zur zuletzt bewerteten Karte: Die Bewertung wird verworfen und neu abgegeben. */
+  const goBack = useCallback(() => {
+    if (!session || !last) return;
+    setLast(null);
+    if (!undoHeld(last.logId)) return;
+    const now = new Date();
+    const { card } = last;
+    resetCard();
+    setClock(now.getTime());
+    setPending(pendingReviews().length);
+    setSession({
+      ...session,
+      queue: [card, ...session.queue.filter((c) => c.id !== card.id)],
+      current: card,
+      done: session.done - 1,
+      finished: session.finished - (last.finished ? 1 : 0),
+    });
+    // Die Antwort ist schon bekannt: gleich aufgedeckt zeigen, mit den Eingaben von vorhin.
+    shownAt.current = performance.now() - last.durationMs;
+    setTyped(last.typed);
+    setJudged(last.judged);
+    setStepsShown(card.steps?.length ?? 0);
+    setAnswer({ at: now, preview: previewCard(session.scheduler, card, now, card.exam_date) });
+  }, [session, last, resetCard]);
 
   /** Pausiert die Note der aktuellen Karte: alle ihre Karten verlassen die Session, ohne Bewertung. */
   const suspend = useCallback(async () => {
@@ -200,12 +278,14 @@ function StudySession() {
     try {
       await updateNote(noteId, { status: "suspended" });
       const queue = session.queue.filter((c) => c.note_id !== noteId);
+      // Die vorherige Karte gehört zur selben Note: Sie ist jetzt ebenfalls pausiert.
+      if (last?.card.note_id === noteId) setLast(null);
       resetCard();
       setSession({ ...session, queue, current: pickNext(queue, new Date()) });
     } catch (suspendError) {
       setCardAction({ busy: false, error: errorMessage(suspendError) });
     }
-  }, [session, resetCard]);
+  }, [session, last, resetCard]);
 
   const startEdit = useCallback(async () => {
     if (!session?.current) return;
@@ -246,6 +326,7 @@ function StudySession() {
         queue: session.queue.map(apply),
         current: session.current ? apply(session.current) : null,
       });
+      setLast((previous) => (previous ? { ...previous, card: apply(previous.card) } : null));
       setEditing(null);
     },
     [session, editing],
@@ -278,6 +359,9 @@ function StudySession() {
       if (!revealed && isClaim && ["r", "f"].includes(event.key.toLowerCase())) {
         event.preventDefault();
         judge(event.key.toLowerCase() === "r");
+      } else if (last && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        goBack();
       } else if (!revealed && !isClaim && (event.key === " " || event.key === "Enter")) {
         event.preventDefault();
         advance();
@@ -291,13 +375,13 @@ function StudySession() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [revealed, isClaim, judge, advance, grade, editing]);
+  }, [revealed, isClaim, judge, advance, grade, editing, last, goBack]);
 
   if (error) return <ErrorNote message={error} onRetry={load} />;
   if (!session) return <Loading rows={3} label="Session wird vorbereitet" />;
 
   const { current, queue, done } = session;
-  const counts = countQueue(queue);
+  const progress = sessionProgress(queue, session.finished, new Date(clock));
   const home = chapter && courseId ? `/chapter?course=${courseId}&scope=${chapter}` : "/";
 
   if (!current && waitingUntil) {
@@ -328,10 +412,12 @@ function StudySession() {
             </>
           )}
         </p>
+        <SessionProgressBar progress={progress} className="mt-6" />
         <div className="mt-8 flex gap-2">
           <Link href={home} className="btn">
             {chapter ? "Zurück zum Kapitel" : "Zur Übersicht"}
           </Link>
+          {last && <UndoButton onClick={goBack} />}
         </div>
       </div>
     );
@@ -356,10 +442,11 @@ function StudySession() {
             Synchronisierung. Sie {pending === 1 ? "bleibt" : "bleiben"} auf diesem Gerät gespeichert.
           </p>
         )}
-        <div className="mt-8">
+        <div className="mt-8 flex gap-2">
           <Link href={home} className="btn btn-primary">
             {chapter ? "Zurück zum Kapitel" : "Zur Übersicht"}
           </Link>
+          {last && <UndoButton onClick={goBack} />}
         </div>
       </div>
     );
@@ -375,12 +462,13 @@ function StudySession() {
         </Link>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{current.course_name}</p>
-          <StackStrip counts={counts} size="sm" className="mt-1.5" />
         </div>
-        <p className="shrink-0 pl-2 text-sm text-muted">
-          noch {queue.length}
+        {last && !editing && <UndoButton onClick={goBack} />}
+        <p className="shrink-0 pl-2 text-sm text-muted" data-testid="open-count">
+          noch <span className="text-lg font-semibold text-foreground tabular-nums">{progress.open}</span>
         </p>
       </header>
+      <SessionProgressBar progress={progress} className="mt-2" />
 
       <article
         className="sheet mt-4 flex flex-1 flex-col justify-center px-5 py-8 md:px-10"
@@ -553,6 +641,11 @@ function StudySession() {
           ) : (
             <>
               <kbd>Leertaste</kbd> zeigt die Antwort
+            </>
+          )}
+          {last && (
+            <>
+              {" "}· <kbd>Z</kbd> vorherige Karte
             </>
           )}
         </p>

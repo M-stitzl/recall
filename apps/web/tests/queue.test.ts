@@ -6,6 +6,7 @@ import {
   nextLearningDue,
   pickNext,
   requeue,
+  sessionProgress,
   startOfLocalDay,
   type QueueCard,
   type QueueLimits,
@@ -168,6 +169,29 @@ describe("requeue", () => {
     const rated = { ...a, due: days(1) };
 
     expect(requeue([a], rated, NOW)).toEqual([]);
+  });
+});
+
+describe("sessionProgress", () => {
+  it("ordnet jede Karte ihrer Stufe zu; der wartende 4-Stunden-Schritt zählt nicht als offen", () => {
+    const queue = [
+      card({ state: 0 }),
+      card({ state: 0 }),
+      card({ state: 2 }),
+      card({ state: 1, learning_step: 0, due: minutes(1) }),
+      card({ state: 1, learning_step: 1, due: minutes(10) }),
+      card({ state: 1, learning_step: 2, due: minutes(240) }),
+    ];
+    expect(sessionProgress(queue, 3, NOW)).toEqual({
+      open: 5, done: 3, later: 1, medium: 1, short: 1, review: 1, fresh: 2,
+    });
+  });
+
+  it("zählt den 4-Stunden-Schritt wieder als offen, sobald er fällig ist", () => {
+    const queue = [card({ state: 1, learning_step: 2, due: minutes(240) })];
+    const later = new Date(NOW.getTime() + 240 * 60_000);
+    expect(sessionProgress(queue, 0, NOW)).toMatchObject({ open: 0, later: 1, review: 0 });
+    expect(sessionProgress(queue, 0, later)).toMatchObject({ open: 1, later: 0, review: 1 });
   });
 });
 

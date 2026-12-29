@@ -17,7 +17,7 @@ export type QueueCard = Pick<
   StudyCard,
   "id" | "state" | "due" | "exam_date" | "course_priority" | "note_priority" | "created_at"
 > &
-  Partial<Pick<StudyCard, "course_id">>;
+  Partial<Pick<StudyCard, "course_id" | "learning_step">>;
 
 export type QueueLimits = {
   newPerDay: number;
@@ -136,6 +136,38 @@ export function requeue<T extends QueueCard>(queue: T[], rated: T, now: Date): T
   const stillLearning = rated.state === 1 || rated.state === 3;
   const dueToday = Date.parse(rated.due) < endOfLocalDay(now).getTime();
   return stillLearning && dueToday ? [...rest, rated] : rest;
+}
+
+/** Karten der Session nach Stufe. `open` = jetzt noch zu lernen (alles außer `done` und `later`). */
+export type SessionProgress = {
+  open: number;
+  /** Für heute fertig: nächster Termin frühestens morgen. */
+  done: number;
+  /** Wartet auf den 4-Stunden-Schritt, kommt also heute noch einmal. */
+  later: number;
+  /** Im 10-Minuten-Schritt. */
+  medium: number;
+  /** Im ersten Lernschritt (1 Min bzw. „Schwer“ bei neuen Karten). */
+  short: number;
+  /** Fällige Wiederholung, auch ein abgelaufener 4-Stunden-Schritt. */
+  review: number;
+  fresh: number;
+};
+
+/** Index des 4-Stunden-Schritts in LEARNING_STEPS (lib/fsrs.ts). */
+const LONG_STEP = 2;
+
+/** Verteilt die Karten der Session auf die Stufen; `done` zählt die Session selbst mit. */
+export function sessionProgress(queue: QueueCard[], done: number, now: Date): SessionProgress {
+  const progress = { done, later: 0, medium: 0, short: 0, review: 0, fresh: 0 };
+  for (const card of queue) {
+    const step = card.learning_step ?? 0;
+    if (card.state === 0) progress.fresh += 1;
+    else if (card.state === 2) progress.review += 1;
+    else if (step >= LONG_STEP) progress[Date.parse(card.due) > now.getTime() ? "later" : "review"] += 1;
+    else progress[step === 1 ? "medium" : "short"] += 1;
+  }
+  return { ...progress, open: queue.length - progress.later };
 }
 
 export type QueueCounts = { learning: number; review: number; fresh: number };

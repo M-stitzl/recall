@@ -8,6 +8,7 @@ const ICON_PATHS = {
   more: "M5 7h14M5 12h14M5 17h14",
   back: "M19 12H5m0 0 6-6m-6 6 6 6",
   forward: "M5 12h14m0 0-6-6m6 6-6 6",
+  undo: "M8.5 14.5 4 10l4.5-4.5M4 10h10a5.5 5.5 0 0 1 0 11h-3",
   plus: "M12 5v14M5 12h14",
 } as const;
 

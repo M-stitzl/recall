@@ -1,4 +1,5 @@
 import { removeNoteImages } from "./note-images";
+import { flushOutbox } from "./outbox";
 import { getSupabase } from "./supabase";
 import { endOfLocalDay, startOfLocalDay } from "./queue";
 import { planNewCards, type NewCardPlan } from "./plan";
@@ -27,6 +28,11 @@ function unwrap<T>(result: { data: T | null; error: { message: string } | null }
   return result.data as T;
 }
 
+/** Erst offene Bewertungen speichern, damit Übersicht und Statistik die letzte Karte schon kennen. */
+async function saveOpenReviews(): Promise<void> {
+  await flushOutbox(getSupabase()).catch(() => {});
+}
+
 export async function fetchSettings(): Promise<Settings> {
   const data = unwrap(
     await getSupabase()
@@ -50,6 +56,7 @@ export async function saveSettings(settings: Settings): Promise<void> {
 }
 
 export async function fetchCourseOverview(now = new Date()): Promise<CourseOverview[]> {
+  await saveOpenReviews();
   return unwrap(
     await getSupabase().rpc("course_overview", {
       p_due_before: endOfLocalDay(now).toISOString(),
@@ -362,6 +369,7 @@ export async function fetchStudyData(
 }
 
 export async function fetchStats(): Promise<StatsOverview> {
+  await saveOpenReviews();
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin";
   return unwrap(await getSupabase().rpc("stats_overview", { p_tz: timezone })) as StatsOverview;
 }
@@ -370,6 +378,7 @@ const EXPORT_TABLES = ["courses", "sources", "notes", "cards", "review_logs", "s
 
 /** Vollständiger JSON-Export aller eigenen Daten (seitenweise, ohne Zeilenlimit). */
 export async function exportAll(): Promise<Record<string, unknown[]>> {
+  await saveOpenReviews();
   const supabase = getSupabase();
   const dump: Record<string, unknown[]> = {};
   const pageSize = 1000;

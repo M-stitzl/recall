@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { enqueueReview, flushOutbox, pendingReviews, type PendingReview } from "@/lib/outbox";
+import {
+  enqueueReview,
+  flushOutbox,
+  holdReview,
+  pendingReviews,
+  releaseHeld,
+  undoHeld,
+  type PendingReview,
+} from "@/lib/outbox";
 
 function installLocalStorage() {
   const store = new Map<string, string>();
@@ -41,6 +49,7 @@ function fakeSupabase(respond: (args: Record<string, unknown>) => RpcResult | Pr
 }
 
 beforeEach(() => {
+  releaseHeld();
   installLocalStorage();
 });
 
@@ -112,6 +121,39 @@ describe("Ausgangskorb für Bewertungen", () => {
     expect(await second).toBe(0);
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(pendingReviews()).toEqual([]);
+  });
+
+  it("hält die letzte Bewertung zurück und sendet sie mit der nächsten", async () => {
+    const { client, rpc } = fakeSupabase(() => ({ error: null }));
+    holdReview(review("a"));
+    expect(await flushOutbox(client)).toBe(0);
+    expect(rpc).not.toHaveBeenCalled();
+
+    holdReview(review("b"));
+    await flushOutbox(client);
+    expect(rpc.mock.calls.map(([, args]) => args.p_log_id)).toEqual(["a"]);
+
+    releaseHeld();
+    await flushOutbox(client);
+    expect(rpc.mock.calls.map(([, args]) => args.p_log_id)).toEqual(["a", "b"]);
+    expect(pendingReviews()).toEqual([]);
+  });
+
+  it("nimmt eine zurückgehaltene Bewertung zurück: Sie wird nie gesendet", async () => {
+    const { client, rpc } = fakeSupabase(() => ({ error: null }));
+    holdReview(review("a"));
+    expect(undoHeld("a")).toBe(true);
+    holdReview(review("b"));
+    releaseHeld();
+    await flushOutbox(client);
+    expect(rpc.mock.calls.map(([, args]) => args.p_log_id)).toEqual(["b"]);
+  });
+
+  it("nimmt freigegebene Bewertungen nicht mehr zurück", () => {
+    holdReview(review("a"));
+    releaseHeld();
+    expect(undoHeld("a")).toBe(false);
+    expect(pendingReviews()).toHaveLength(1);
   });
 
   it("verwirft Bewertungen für gelöschte Karten, statt die Warteschlange zu blockieren", async () => {

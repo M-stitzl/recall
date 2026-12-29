@@ -129,7 +129,7 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
   let sawCloze = false;
   let sawLongWait = false;
   for (let step = 0; step < 140; step++) {
-    const done = page.getByText("Geschafft");
+    const done = page.getByText("Stapel geschafft.");
     const show = page.getByRole("button", { name: "Antwort zeigen" });
     const waiting = page.getByTestId("study-waiting");
     await expect(done.or(show).or(waiting)).toBeVisible();
@@ -168,22 +168,22 @@ test("Import → Freigabe → Lernsession → Statistik", async ({ page }, testI
     else await page.getByTestId(`grade-${grade}`).click();
     ratings += 1;
   }
-  await expect(page.getByText("Geschafft")).toBeVisible();
+  await expect(page.getByText("Stapel geschafft.")).toBeVisible();
   expect(sawCloze).toBe(true);
   expect(sawLongWait).toBe(true); // 4-Stunden-Schritt mit Uhrzeit
   expect(ratings).toBeGreaterThan(20);
 
-  // Alle Bewertungen sind angekommen: Log und Kartenzustand stimmen überein.
+  // Alle Bewertungen sind angekommen: Log und Kartenzustand stimmen überein. Die letzte wird
+  // beim Verlassen der Session gesendet und ist in der Übersicht schon berücksichtigt.
+  await page.getByRole("link", { name: "Zur Übersicht" }).click();
+  await expect(page.getByText("Für heute erledigt")).toBeVisible();
   await expect.poll(() => count("review_logs")).toBe(ratings);
   expect(await count("review_logs", { state: 0 })).toBe(20);
   expect(await count("cards", { state: 2 })).toBe(20);
   expect(await count("cards", { state: 0 })).toBe(0); // alle 20 Karten heute gelernt
   expect(await page.evaluate(() => localStorage.getItem("recall-outbox-v1"))).toBe("[]");
 
-  // --- Dashboard und Statistik ----------------------------------------------
-  await page.getByRole("link", { name: "Zur Übersicht" }).click();
-  await expect(page.getByText("Für heute erledigt")).toBeVisible();
-
+  // --- Statistik ------------------------------------------------------------
   await page.goto("/stats");
   await expect(page.getByText(`${ratings} Bewertungen · 20 aktive Karten`)).toBeVisible();
   await expect(page.getByText("95,2 %")).toBeVisible(); // Freigabequote 20 von 21
@@ -665,6 +665,7 @@ test("Rechnung mit Schritten und Richtig/Falsch-Karte in der Lernsession", async
   await expect(page.getByTestId("verdict")).toHaveText("Daneben – die Aussage ist falsch.");
   await expect(page.getByTestId("answer")).toContainText("fewest actions");
   await page.getByTestId("grade-1").click();
+  await page.goto("/"); // Verlassen speichert die letzte Bewertung
   await expect.poll(() => count("review_logs")).toBe(1);
 });
 
@@ -956,4 +957,95 @@ test("Kapitelpfad: Vortest → Lesen → leeres Blatt → Kapitelkarten → Aufg
   await page.getByRole("button", { name: "Ergebnis speichern" }).click();
   await expect(page.getByTestId("exam-history")).toContainText("2/7");
   await expect(page.getByRole("link", { name: "Fehler wiederholen (2)" })).toBeVisible();
+});
+
+test("Lernsession: Zahl und Stufenbalken folgen jeder Bewertung", async ({ page }) => {
+  const course = "E2E Fortschritt";
+  const { error } = await getAdmin().rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: makeNotes(course, 3).slice(0, 3),
+  });
+  if (error) throw error;
+  const { data: row } = await getAdmin().from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+
+  const morning = new Date();
+  morning.setHours(9, 0, 0, 0);
+  await page.clock.install({ time: morning });
+  await login(page);
+  await page.goto(`/study?course=${row!.id}`);
+
+  const open = page.getByTestId("open-count");
+  const stage = (key: string) => page.getByTestId(`stage-${key}`);
+  const rate = async (grade: number) => {
+    await page.getByRole("button", { name: "Antwort zeigen" }).click();
+    await page.getByTestId(`grade-${grade}`).click();
+  };
+
+  await expect(open).toHaveText("noch 3");
+  await expect(stage("fresh")).toHaveText("3neu");
+  await rate(4); // Einfach: für heute fertig
+  await expect(open).toHaveText("noch 2");
+  await expect(stage("done")).toHaveText("1geschafft");
+  await rate(3); // Gut: 10-Minuten-Schritt, bleibt offen
+  await expect(open).toHaveText("noch 2");
+  await expect(stage("medium")).toHaveText("1in 10 Min");
+  await expect(stage("fresh")).toHaveText("1neu");
+  await page.clock.fastForward("11:00");
+  await rate(4);
+  await rate(3); // zweites „Gut“: kommt erst in 4 Stunden wieder
+  await expect(page.getByTestId("study-waiting")).toBeVisible();
+  await expect(stage("done")).toHaveText("2geschafft");
+  await expect(stage("later")).toHaveText("1später heute");
+  await page.clock.fastForward("04:00:00");
+  await expect(open).toHaveText("noch 1");
+  await expect(stage("review")).toHaveText("1Wiederholung");
+});
+
+test("Vorherige Karte: die neue Bewertung ersetzt die alte", async ({ page }) => {
+  const { error } = await getAdmin().rpc("import_notes_for", {
+    p_user: userId,
+    p_status: "approved",
+    p_notes: makeNotes("E2E Zurück", 2).slice(0, 2),
+  });
+  if (error) throw error;
+  await login(page);
+  await page.goto("/study");
+
+  const card = page.getByTestId("study-card");
+  const undo = page.getByTestId("undo-review");
+  const open = page.getByTestId("open-count");
+  await expect(card).toContainText("Testfrage 1:");
+  await expect(undo).toHaveCount(0);
+  await page.getByTestId("own-answer").fill("Mein Versuch");
+  await page.getByRole("button", { name: "Antwort zeigen" }).click();
+  await page.getByTestId("grade-4").click();
+  await expect(card).toContainText("Testfrage 2:");
+  await expect(open).toHaveText("noch 1");
+
+  // Zurück: Antwort und eigene Eingabe sind wieder da, gespeichert ist noch nichts.
+  await undo.click();
+  await expect(card).toContainText("Testfrage 1:");
+  await expect(page.getByTestId("own-answer-shown")).toContainText("Mein Versuch");
+  await expect(open).toHaveText("noch 2");
+  await expect(undo).toHaveCount(0);
+  expect(await count("review_logs")).toBe(0);
+
+  // Neu bewerten; mit der nächsten Karte wird genau diese Bewertung gespeichert.
+  await page.getByTestId("grade-3").click();
+  await expect(card).toContainText("Testfrage 2:");
+  await page.getByRole("button", { name: "Antwort zeigen" }).click();
+  await page.getByTestId("grade-4").click();
+  await expect.poll(() => count("review_logs")).toBe(1);
+  expect(await count("review_logs", { rating: 3 })).toBe(1);
+
+  // Auch vom Pausenbildschirm aus, hier für die zweite Karte.
+  await expect(page.getByTestId("study-waiting")).toBeVisible();
+  await undo.click();
+  await expect(card).toContainText("Testfrage 2:");
+  await page.getByTestId("grade-2").click();
+  await page.getByRole("link", { name: "Zur Übersicht" }).click();
+  await expect.poll(() => count("review_logs")).toBe(2);
+  expect(await count("review_logs", { rating: 2 })).toBe(1);
+  expect(await count("review_logs", { rating: 4 })).toBe(0);
 });
