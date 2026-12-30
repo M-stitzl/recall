@@ -41,7 +41,7 @@ kurse/               Kursmaterial – lokal, NIE im Repo
 | Abdeckung prüfen (jede Folie: Karten oder Begründung) | `pnpm cards:coverage "kurse/<kurs>"` |
 | Kurs mit neuem Kartensatz abgleichen (Probelauf, dann `--apply`) | `pnpm cards:sync "<Kurs>" <alle notes.json> --linked` |
 | Ablehnungsgründe in den Prompt zurückführen | `pnpm cards:feedback` |
-| Aufgaben prüfen / importieren (`--replace` entfernt weggefallene Aufgaben) | `pnpm tasks:validate <datei>` / `pnpm tasks:import <datei> --linked` |
+| Aufgaben prüfen / importieren (`--replace` entfernt weggefallene Aufgaben samt Versuchen) | `pnpm tasks:validate <datei>` / `pnpm tasks:import <datei> --linked` |
 | Zusammenfassung prüfen / importieren (`--replace` entfernt weggefallene Abschnitte) | `pnpm summaries:validate <datei>` / `pnpm summaries:import <datei> --linked` |
 | Folien einer Zusammenfassung rendern und hochladen (vor dem Import) | `pipeline/.venv/Scripts/python pipeline/quellen.py <datei.summary.json>`, dann `pnpm cards:upload-images <datei.summary.json> --linked` |
 | Kursmaterial extrahieren | `pipeline/.venv/Scripts/python pipeline/recall_pipeline.py extract "kurse/<kurs>"` |
@@ -58,7 +58,8 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
   Bildkarte vorkommen oder von einer Karte zitiert werden (Button „Quelle anzeigen“, immer die
   ganze Folie), sowie zitierte Abschnitte aus Lernpfad-Büchern bzw. Excel-Blättern als Markdown.
   **Seit 13.12.2026 außerdem einzelne, gezielt ausgewählte Folien in Zusammenfassungen**
-  (Grafiken, die Text schlecht wiedergibt; Zeile `![Beschriftung](<Quelle>#<Folie>)`). Nie ganze
+  (Grafiken, die Text schlecht wiedergibt; Zeile `![Beschriftung](<Quelle>#<Folie>)`), **seit 30.12.2026
+  auch die dort zitierten Folien** (Quellenangabe `*(Tut3 F21)*` wird zum Button). Nie ganze
   PDFs. **Seit 23.12.2026 außerdem Bilder, die der Nutzer beim Bearbeiten selbst an eine Karte hängt**
   (`notes.images`, Dateien unter `<user_id>/karten/`, siehe `src/lib/note-images.ts`). Ablage im Bucket `slides` unter `<user_id>/…` mit Zugriffsregel „nur Eigentümer“ und kurzlebigen signierten Links. Kein öffentlicher Bucket, keine öffentlichen URLs.
 - **Keine Secrets im Code oder im Repo.** `.env*` ist ignoriert. Die Web-App kennt nur den
@@ -111,6 +112,10 @@ Freigabe, Import oder Schema zusätzlich `pnpm test:e2e`.
   `notes.chapter` oder sonst zum ersten Kapitel, dessen `sources` ihre Quelldatei enthält (View
   `note_chapters`). Der **Kapitelpfad** (`/chapter`) führt durch Vortest → Lesen → leeres Blatt →
   Kapitelkarten freigeben und lernen → Übungsaufgabe; der Fortschritt liegt in `chapter_progress`.
+- **Quellen-Buttons:** `pipeline/quellen.py` löst `*(…)*` über `kurse/<kurs>/_zusammenfassung/quellen.json`
+  (Kürzel → Datei) in `summaries.citations` auf; `renderMarkdown` macht daraus Buttons, `CitationDialog` zeigt die
+  Folien. `"pages": true` heißt: Die Angabe meint die PDF-Seite statt der gedruckten Nummer.
+- **Übungen** stehen im Kapitelpfad und am Ende jedes Kapitels der Zusammenfassung (`components/task-set.tsx`).
 - **Aufgaben** (`tasks`, Versuche in `task_attempts`): Vortest, Übung und Klausurpool je Kapitel;
   MC und Zahl werden automatisch bewertet, offene Aufgaben per Punkteschema selbst. Der
   **Klausurmodus** (`/exam`) stellt daraus zeitgestoppte Probeklausuren zusammen; „Fehler

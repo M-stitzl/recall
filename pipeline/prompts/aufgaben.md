@@ -1,7 +1,11 @@
-# Aufgaben erzeugen (Kapitelpfad und Klausurmodus, v1)
+# Aufgaben erzeugen (Kapitelpfad und Klausurmodus, v2)
 
 Versionierter Prompt-Baustein für `/aufgaben`. Änderungen an Aufbau und Qualität der Aufgaben
 laufen über diese Datei.
+
+**v2 (30.12.2026):** Übungen waren zu leicht und zu kurz. `uebung` steht jetzt am Kapitelende (auch
+in der Zusammenfassung) und hat Klausurniveau: mehrschrittig, 5–9 Aufgaben je Kapitel. Die früheren
+Einzeiler liegen im Klausurpool.
 
 **v1 (20.12.2026):** erste Fassung. Vortest, Übung und Klausurpool je Kapitel der
 Zusammenfassung, im Format der echten Klausur.
@@ -13,7 +17,7 @@ Die Aufgaben tragen den Lernablauf je Kapitel und die Probeklausuren:
 | purpose | Wo | Zweck | Umfang je Kapitel |
 | --- | --- | --- | --- |
 | `vortest` | Schritt 1 im Kapitelpfad, **vor** dem Lesen | Vorwissen aktivieren, Lücken sichtbar machen; kurz, MC | 3–4, je 1 Minute |
-| `uebung` | Schritt 5 im Kapitelpfad, nach den Karten | eine Aufgabe auf Klausurniveau rechnen bzw. erklären | 2–4 |
+| `uebung` | Schritt 5 im Kapitelpfad und am Ende des Kapitels in der Zusammenfassung | mehrschrittig auf Klausurniveau rechnen, auswerten, erklären | 5–9, zusammen 25–75 Minuten |
 | `klausur` | Klausurmodus und „Fehler wiederholen“ | Pool für zeitgestoppte Probeklausuren | 6–10 |
 
 Der Klausurmodus stellt aus dem Pool (ohne Vortest) Aufgaben bis zur gewählten Zeit zusammen –
@@ -48,10 +52,16 @@ zuerst unbearbeitete, dann falsch gelöste. Der Pool soll mindestens die halbe K
 3. **`solution`** zeigt den Rechenweg als nummerierte Schritte bzw. die Begründung – kurz, in
    Markdown mit Formeln in `$…$`. Kein HTML.
 4. **`source_ref`** in Kurzform wie in der Zusammenfassung, z. B. `Tut5 F22–29`.
-5. **`minutes`** realistisch nach Klausurtempo (MC 1–2, Rechnen 2–5, offen 5–10).
+5. **`minutes`** realistisch nach Klausurtempo (Pool: MC 1–2, Rechnen 2–5; Übung: MC 3–6, Rechnen 4–14,
+   offen 10–16).
 6. **`key`** stabil und eindeutig: `<kurskürzel>-<kapitelnummer>-<v|u|k><n>`, z. B. `pe-05-u2`.
    Bei Überarbeitungen den Schlüssel behalten, dann bleiben die Versuche erhalten.
-7. Nur Inhalte aus den Quellen; Deutsch, Fachbegriffe in der Kurssprache.
+7. **Übungen auf Klausurniveau:** mindestens drei Rechen- oder Denkschritte, neuer Sachverhalt statt
+   Beispiel aus der Zusammenfassung, irrelevante oder leicht verwechselbare Angaben, rückwärts rechnen
+   oder Annahmen ändern. MC als Fall oder Ergebnistabelle mit 4–5 Aussagen, mehrere richtig, jede mit
+   `why`. Die Lösung nennt die typische Falle.
+8. **Jede Aufgabe steht für sich**, kein „wie zuvor“: Der Klausurmodus mischt die Aufgaben.
+9. Nur Inhalte aus den Quellen; Deutsch, Fachbegriffe in der Kurssprache.
 
 ## Ausgabe
 
@@ -74,4 +84,5 @@ zuerst unbearbeitete, dann falsch gelöste. Der Pool soll mindestens die halbe K
 `exam` setzt Termin und Dauer nur, wenn sie am Kurs noch fehlen. Ein Python-Generator im
 Scratchpad mit Hilfsfunktionen `mc()`, `zahl()`, `offen()` und Kontrollrechnungen ist sinnvoll.
 Zum Schluss `pnpm tasks:validate "<datei>"`; importieren mit `pnpm tasks:import "<datei>" --linked`
-(`--replace` entfernt Aufgaben, die nicht mehr in der Datei stehen).
+(`--replace` entfernt Aufgaben, die nicht mehr in der Datei stehen, **samt den gespeicherten Versuchen**;
+stattdessen `purpose` ändern und den Schlüssel behalten).

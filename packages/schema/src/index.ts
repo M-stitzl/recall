@@ -376,6 +376,34 @@ export function summaryImageRefs(markdown: string): { label: string; ref: string
     .map((match) => ({ label: match[1].trim(), ref: match[2].trim() }));
 }
 
+/** Höchstzahl der Quellenangaben je Abschnitt (wie die Prüfung in der Datenbank). */
+export const SUMMARY_MAX_CITATIONS = 150;
+
+/**
+ * Quellenangabe `*(Tut3 F21; IceLake F12)*` im Text: je Teil ein Button, der die zitierten Folien
+ * bzw. den Textabschnitt einblendet. Teile ohne `items` (z. B. ein Paper) bleiben Text.
+ */
+export const summaryCitationSchema = z.object({
+  /** Text zwischen `*(` und `)*`, genau wie im Markdown. */
+  ref: z.string().trim().min(1).max(300),
+  parts: z
+    .array(z.object({ label: z.string().trim().min(1).max(200), items: z.array(sourceItemSchema).max(40).default([]) }))
+    .min(1)
+    .max(10),
+});
+
+const SUMMARY_CITATION = /\*\(([^()*\n]+)\)\*/g;
+
+/** Alle Quellenangaben eines Textes, ohne Wiederholungen. */
+export function summaryCitationRefs(markdown: string): string[] {
+  return [...new Set([...markdown.matchAll(SUMMARY_CITATION)].map((match) => match[1].trim()))];
+}
+
+/** Ersetzt jede Quellenangabe durch das Ergebnis von `replace`. */
+export function replaceSummaryCitations(text: string, replace: (ref: string) => string): string {
+  return text.replace(SUMMARY_CITATION, (_all, ref: string) => replace(ref.trim()));
+}
+
 export const importSummarySchema = z
   .object({
     course: z.string().trim().min(1, "Kursname fehlt"),
@@ -398,6 +426,8 @@ export const importSummarySchema = z
      * nach dem Hochladen (`pnpm cards:upload-images`).
      */
     images: z.array(summaryImageSchema).max(SUMMARY_MAX_IMAGES, `Höchstens ${SUMMARY_MAX_IMAGES} Folien je Abschnitt`).default([]),
+    /** Quellenangaben mit ihren Folien, erzeugt von pipeline/quellen.py. */
+    citations: z.array(summaryCitationSchema).max(SUMMARY_MAX_CITATIONS).default([]),
   })
   .superRefine((summary, ctx) => {
     if (/<\/?[a-z][a-z0-9-]*(\s[^<>]*)?\/?>/i.test(summary.markdown)) {

@@ -60,6 +60,16 @@ export function scoreTask(task: Task, response: TaskResponse): Score {
   return { score: Math.min(max, score), max, graded: true };
 }
 
+/** Bearbeitungszeit zusammen, in Minuten. */
+export function taskMinutes(tasks: Task[]): number {
+  return tasks.reduce((sum, task) => sum + task.minutes, 0);
+}
+
+/** Schlüssel für angefangene Übungen: Kapitelpfad und Zusammenfassung teilen sich den Entwurf. */
+export function taskDraftKey(courseId: string, scope: string): string {
+  return `recall-aufgaben:${courseId}/${scope}`;
+}
+
 /** Letzter Versuch je Aufgabe. */
 export function latestAttempts(attempts: TaskAttempt[]): Map<string, TaskAttempt> {
   const latest = new Map<string, TaskAttempt>();

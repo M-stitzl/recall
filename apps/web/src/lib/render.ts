@@ -1,5 +1,5 @@
 import katex from "katex";
-import { SLIDE_PATH_PATTERN, SUMMARY_IMAGE_LINE, replaceClozes, uniqueSlug } from "@recall/schema";
+import { SLIDE_PATH_PATTERN, SUMMARY_IMAGE_LINE, replaceClozes, replaceSummaryCitations, uniqueSlug } from "@recall/schema";
 
 /**
  * Wandelt Kartentext in sicheres HTML um.
@@ -48,7 +48,7 @@ function renderInline(text: string): string {
 const MATH_PATTERN = /\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g;
 
 /** Text ohne Cloze-Syntax: Formeln rendern, Rest escapen. */
-function renderPlain(text: string): string {
+function renderRich(text: string): string {
   let html = "";
   let last = 0;
   for (const match of text.matchAll(MATH_PATTERN)) {
@@ -68,14 +68,14 @@ function protectClozes(text: string, options: RenderOptions): Protected {
     const asked = options.clozeOrdinal !== undefined && ordinal === options.clozeOrdinal;
     let html: string;
     if (options.highlightAll) {
-      html = `<span class="cloze cloze-revealed">${renderPlain(answer)}</span>`;
+      html = `<span class="cloze cloze-revealed">${renderRich(answer)}</span>`;
     } else if (asked && !options.revealed) {
       const label = hint ? escapeHtml(hint) : "…";
       html = `<span class="cloze cloze-hidden">[${label}]</span>`;
     } else if (asked) {
-      html = `<span class="cloze cloze-revealed">${renderPlain(answer)}</span>`;
+      html = `<span class="cloze cloze-revealed">${renderRich(answer)}</span>`;
     } else {
-      html = renderPlain(answer);
+      html = renderRich(answer);
     }
     slots.push(html);
     return `\u0000${slots.length - 1}\u0000`;
@@ -112,7 +112,7 @@ function clozesInMath(text: string, options: RenderOptions): string {
 
 export function renderText(text: string, options: RenderOptions = {}): string {
   const guarded = protectClozes(clozesInMath(text, options), options);
-  return guarded.restore(renderPlain(guarded.text));
+  return guarded.restore(renderRich(guarded.text));
 }
 
 export type MarkdownOptions = {
@@ -124,7 +124,23 @@ export type MarkdownOptions = {
    * Unbekannte Verweise erscheinen nur als Beschriftung.
    */
   images?: ReadonlyMap<string, { path: string; label: string }>;
+  /**
+   * Quellenangaben `*(Tut3 F21; IceLake F12)*` als Buttons: ein Teil mit Folien bekommt
+   * `data-cite` (Angabe) und `data-part` (Nummer des Teils), die Seite öffnet dazu die Folien.
+   * Teile ohne Folien und unbekannte Angaben erscheinen als Text.
+   */
+  citations?: ReadonlyMap<string, { parts: { label: string; items: unknown[] }[] }>;
 };
+
+function renderCitation(ref: string, parts: { label: string; items: unknown[] }[] | undefined): string {
+  if (!parts) return `<span class="cite-text">(${escapeHtml(ref)})</span>`;
+  const html = parts.map((part, index) =>
+    part.items.length > 0
+      ? `<button type="button" class="cite" data-cite="${escapeHtml(ref)}" data-part="${index}" aria-haspopup="dialog">${escapeHtml(part.label)}</button>`
+      : `<span class="cite-text">${escapeHtml(part.label)}</span>`,
+  );
+  return `<span class="cites">${html.join(" ")}</span>`;
+}
 
 /**
  * Schlankes, sicheres Markdown für zitierte Textabschnitte (Lernpfad-Kapitel, Excel-Blätter) und
@@ -132,6 +148,17 @@ export type MarkdownOptions = {
  * Trennlinien (`---`). Aller Text wird escaped; Formeln wie in Karten.
  */
 export function renderMarkdown(markdown: string, options: MarkdownOptions = {}): string {
+  // Quellenangaben erst herausnehmen, sonst würden ihre Buttons mit escaped.
+  const { citations } = options;
+  const renderPlain = (text: string): string => {
+    if (!citations) return renderRich(text);
+    const slots: string[] = [];
+    const guarded = replaceSummaryCitations(text, (ref) => {
+      slots.push(renderCitation(ref, citations.get(ref)?.parts));
+      return `\u0001${slots.length - 1}\u0001`;
+    });
+    return renderRich(guarded).replace(/\u0001(\d+)\u0001/g, (_all, i: string) => slots[Number(i)]);
+  };
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const html: string[] = [];
   const slugs = new Map<string, number>();

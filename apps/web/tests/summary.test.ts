@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSummaries, summaryHeadings } from "@recall/schema";
+import { parseSummaries, summaryCitationRefs, summaryHeadings } from "@recall/schema";
 import { renderMarkdown } from "@/lib/render";
 
 const body = "## Überblick\n\nDer Kurs behandelt **LBOs**. ".padEnd(260, "x");
@@ -124,5 +124,45 @@ describe("Folien in Zusammenfassungen", () => {
       images: new Map([[ref, { path: "javascript:alert(1)", label: "" }]]),
     });
     expect(html).not.toContain("<img");
+  });
+});
+
+describe("Quellenangaben als Buttons", () => {
+  const path = `${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}/${"b".repeat(64)}.png`;
+  const item = { kind: "image" as const, label: "Folie 21", path };
+  const citation = {
+    ref: "Tut3 F21; Berg/Gottschalg 2005",
+    parts: [
+      { label: "Tut3 · Folie 21", items: [item] },
+      { label: "Berg/Gottschalg <2005>", items: [] },
+    ],
+  };
+  const citations = new Map([[citation.ref, citation]]);
+
+  it("ersetzt die Angabe in Absatz, Liste, Tabelle und Kasten", () => {
+    const ref = `*(${citation.ref})*`;
+    const html = renderMarkdown(`Text ${ref}\n\n- Punkt ${ref}\n\n| a | b |\n| --- | --- |\n| x | ${ref} |\n\n> Hinweis ${ref}`, { citations });
+    expect(html.match(/<button type="button" class="cite"/g)).toHaveLength(4);
+    expect(html).toContain(`data-cite="${citation.ref}" data-part="0" aria-haspopup="dialog">Tut3 · Folie 21</button>`);
+    expect(html).not.toContain("*(");
+  });
+
+  it("lässt Teile ohne Folie als Text stehen und escaped", () => {
+    const html = renderMarkdown(`*(${citation.ref})*`, { citations });
+    expect(html).toContain('<span class="cite-text">Berg/Gottschalg &lt;2005&gt;</span>');
+    const unknown = renderMarkdown('Text *(VL9 "F1" & <b>)*', { citations });
+    expect(unknown).toContain('<span class="cite-text">(VL9 &quot;F1&quot; &amp; &lt;b&gt;)</span>');
+    expect(unknown).not.toContain("<button");
+  });
+
+  it("verändert Texte ohne Quellenliste nicht", () => {
+    expect(renderMarkdown("Text *(VL1 F2)*")).toBe("<p>Text *(VL1 F2)*</p>");
+  });
+
+  it("findet jede Angabe einmal und prüft das Import-Format", () => {
+    expect(summaryCitationRefs("a *(X F1)* b *(X F1)* c *(Y F2)*, f(x) * (z) * 2")).toEqual(["X F1", "Y F2"]);
+    expect(parseSummaries([summary({ citations: [citation] })]).ok).toBe(true);
+    expect(parseSummaries([summary({ citations: [{ ref: "X", parts: [] }] })]).ok).toBe(false);
+    expect(parseSummaries([summary({ citations: [{ ref: "X", parts: [{ label: "X", items: [{ kind: "image", label: "F" }] }] }] })]).ok).toBe(false);
   });
 });

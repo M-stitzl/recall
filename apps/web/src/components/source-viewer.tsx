@@ -7,7 +7,7 @@ import { SlideImage, signedUrl } from "./slide-image";
 import { Icon } from "./ui";
 
 /** Zitierter Textabschnitt (Lernpfad-Kapitel, Excel-Blatt) aus dem privaten Speicher. */
-function SourceText({ item }: { item: SourceItem }) {
+export function SourceText({ item }: { item: SourceItem }) {
   const [state, setState] = useState<{ path: string; text: string | null; error: string | null }>({
     path: item.path,
     text: null,

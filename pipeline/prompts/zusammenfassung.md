@@ -53,10 +53,9 @@ Formeln in $…$ bzw. $$…$$ mit Erklärung jeder Größe.
 ## Rechenwege
 Je Aufgabentyp aus Übungen: Schritte als nummerierte Liste, ein **eigenes** Zahlenbeispiel
 durchgerechnet (Ergebnis per Skript nachrechnen).
-
-## Selbsttest
-5–10 Fragen ohne Lösung, die den Block abdecken (Lösung steht oben im Text).
 ```
+
+Kein Selbsttest (seit 30.12.2026): Am Kapitelende zeigt die App die Übungen aus `/aufgaben`.
 
 Überschriften: `##` für Themen, `###` für Unterthemen. Die App baut daraus das Inhaltsverzeichnis.
 
@@ -79,7 +78,10 @@ durchgerechnet (Ergebnis per Skript nachrechnen).
    übernehmen. Erklären, nicht stichpunktartig wiedergeben.
 2. **Nichts erfinden.** Jede inhaltliche Aussage stammt aus den Quellen. Allgemeinwissen nur zur
    Erklärung eines Quelleninhalts und dann knapp. Unklare Stellen als solche markieren.
-3. **Quellenverweise** am Ende eines Themas in Kurzform, z. B. *(Intro F7–9; Tut3 Lösung F38)*.
+3. **Quellenverweise** am Ende eines Themas in Kurzform, z. B. `*(Intro F7–9; Tut3 F38)*`.
+   Immer genau so (Stern, Klammer): Die App macht daraus Buttons, die die Folien zeigen. Jedes Kürzel
+   steht in `_zusammenfassung/quellen.json`; danach `pipeline/quellen.py` laufen lassen und stichprobenartig
+   prüfen, ob die Folie passt (gedruckte Nummer und PDF-Seite können abweichen: `"pages": true`).
 4. **Gewichtung wie im Profil:** „hoch“ ausführlich mit Beispiel und Klausurhinweis, „mittel“
    kompakt, „niedrig“ in einem Satz oder einer Tabellenzeile.
 5. **Klausurformat beachten:** MC → Abgrenzungen und Fallen betonen; Rechnen → Rechenwege mit

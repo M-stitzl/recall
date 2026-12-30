@@ -140,6 +140,8 @@ export type StatsOverview = {
 };
 
 /** Lernskript eines Kurses für einen Abschnitt (Überblick oder Woche), erzeugt in der Pipeline. */
+export type SummaryCitation = { ref: string; parts: { label: string; items: SourceItem[] }[] };
+
 export type Summary = {
   id: string;
   course_id: string;
@@ -150,6 +152,8 @@ export type Summary = {
   sources: string[];
   /** Eingebundene Folien (Speicherpfade im Bucket „slides“), siehe `renderMarkdown`. */
   images: { ref: string; label: string; path: string }[];
+  /** Quellenangaben im Text mit ihren Folien; Teile ohne `items` bleiben Text. */
+  citations: SummaryCitation[];
   generated_at: string;
 };
 

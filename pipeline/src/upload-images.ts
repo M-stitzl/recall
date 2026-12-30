@@ -7,7 +7,7 @@ import { cliPath, findUserId, literal, parseTarget, query, supabase } from "./su
  * Lädt Dateien von Karten in den privaten Speicher und trägt die Speicherpfade ein:
  *  - Folienbilder von Bildkarten (`image` → `image_path`)
  *  - Quellenansichten (`source_view.items[].file` → `.path`): zitierte Folien und Textabschnitte
- *  - Folien in Zusammenfassungen (`*.summary.json`: `images[].file` → `.path`)
+ *  - Folien in Zusammenfassungen (`*.summary.json`: `images[]` und `citations[].parts[].items[]`)
  *
  *   pnpm cards:upload-images <notes.json> [weitere …] --linked   (Cloud, über dein CLI-Login)
  *   pnpm cards:upload-images <notes.json> [weitere …] --local    (lokale Datenbank)
@@ -20,6 +20,7 @@ type Note = {
   /** Gesetzt bei Zusammenfassungen (`*.summary.json`). */
   markdown?: string;
   images?: { file?: string; path?: string }[];
+  citations?: { parts: { items: SourceItem[] }[] }[];
   format?: string;
   image?: string;
   image_path?: string;
@@ -116,7 +117,8 @@ for (const file of files) {
       note.image_path = upload(resolve(note.image));
       changed += 1;
     }
-    for (const item of [...(note.source_view?.items ?? []), ...(note.images ?? [])]) {
+    const cited = (note.citations ?? []).flatMap((citation) => citation.parts.flatMap((part) => part.items));
+    for (const item of [...(note.source_view?.items ?? []), ...(note.images ?? []), ...cited]) {
       if (item.file && !item.path) {
         item.path = upload(resolve(item.file));
         changed += 1;

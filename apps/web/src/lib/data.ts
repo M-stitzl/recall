@@ -120,7 +120,7 @@ export async function fetchSummaries(courseId: string): Promise<Summary[]> {
   return unwrap(
     await getSupabase()
       .from("summaries")
-      .select("id, course_id, scope, title, position, markdown, sources, images, generated_at")
+      .select("id, course_id, scope, title, position, markdown, sources, images, citations, generated_at")
       .eq("course_id", courseId)
       .order("position")
       .order("scope"),
@@ -488,7 +488,7 @@ export async function fetchSummary(courseId: string, scope: string): Promise<Sum
   return unwrap(
     await getSupabase()
       .from("summaries")
-      .select("id, course_id, scope, title, position, markdown, sources, images, generated_at")
+      .select("id, course_id, scope, title, position, markdown, sources, images, citations, generated_at")
       .eq("course_id", courseId)
       .eq("scope", scope)
       .maybeSingle(),

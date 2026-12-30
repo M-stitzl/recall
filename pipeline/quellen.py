@@ -17,6 +17,13 @@ Zusammenfassungen (`*.summary.json`, liegen in kurse/<Kurs>/_zusammenfassung/):
     pipeline/.venv/Scripts/python pipeline/quellen.py "kurse/<Kurs>/_zusammenfassung/zusammenfassung.summary.json"
 Jede Markdown-Zeile `![Beschriftung](<Quelle>#<Folie>)` wird als ganze Folie gerendert und in
 `images` eingetragen ({ref, label, file}); hochladen ebenfalls mit `pnpm cards:upload-images`.
+Jede Quellenangabe `*(Tut3 F21; IceLake F12)*` wird über `_zusammenfassung/quellen.json` aufgelöst und
+in `citations` eingetragen (in der App ein Button, der die Folien einblendet). Aufbau der Datei:
+    {"Tut3": {"file": "04 …/Tut3_Solution.pdf"},                 F-Nummer = gedruckte Foliennummer
+     "IceLake": {"file": "01 …/IceLake.pdf", "pages": true},     F-Nummer = PDF-Seite
+     "Übung 1 Aufg. 2": {"file": "05 …/Ex1.pdf", "slides": "12–22"},   ganze Angabe
+     "Lernpfad Step 1": {"file": "05 …/Lernpfad.md", "section": "Step 1"},
+     "Berg/Gottschalg 2005": null}                               bleibt Text (z. B. Paper)
 """
 
 from __future__ import annotations
@@ -58,6 +65,16 @@ def printed_numbers(pdf: Path) -> dict[int, int]:
         # Ohne verlässliche Erkennung: gedruckte Nummer = PDF-Seite
         if detected < document.page_count * 0.5:
             return {i: i for i in range(1, document.page_count + 1)}
+        # Einzelne Lücken (Nummer steht auf der Folie woanders): zwischen den Nachbarn suchen.
+        for number in range(min(mapping), max(mapping)):
+            before, after = mapping.get(number - 1), mapping.get(number + 1)
+            if number in mapping or not before:
+                continue
+            end = after or min((p for n, p in mapping.items() if n > number), default=before + 1)
+            hits = [i for i in range(before + 1, end)
+                    if str(number) in {word[4] for word in document[i - 1].get_text("words")}]
+            if hits:
+                mapping[number] = hits[-1]
     return mapping
 
 
@@ -163,6 +180,97 @@ def views_for(note: dict, course_dir: Path, notes_dir: Path, sources: dict[str, 
     return items
 
 
+CITATION = re.compile(r"\*\(([^()*\n]+)\)\*")
+
+
+def expand(numbers: str) -> list[int]:
+    """„7–8“, „9–F11“, „13, F20“ → Foliennummern."""
+    found: list[int] = []
+    for start, end in re.findall(r"(\d+)(?:\s*[–-]\s*F?(\d+))?", numbers):
+        found.extend(range(int(start), int(end or start) + 1))
+    return found
+
+
+def compress(numbers: list[int]) -> str:
+    groups: list[list[int]] = []
+    for number in numbers:
+        if groups and number == groups[-1][-1] + 1:
+            groups[-1].append(number)
+        else:
+            groups.append([number])
+    return ", ".join(str(g[0]) if len(g) == 1 else f"{g[0]}–{g[-1]}" for g in groups)
+
+
+def citation_part(part: str, config: dict, course_dir: Path, out_dir: Path) -> dict:
+    rel = lambda p: Path("..", p.relative_to(course_dir)).as_posix()  # noqa: E731
+    match = re.fullmatch(r"(.+?) F(\d.*)", part)
+    name = part if part in config or not match else match.group(1)
+    if name not in config:
+        raise SystemExit(f"Kürzel fehlt in quellen.json: {name!r} (aus {part!r})")
+    entry = config[name]
+    if entry is None:
+        return {"label": part, "items": []}
+    source = course_dir / entry["file"]
+    if "section" in entry:
+        body = section(source.read_text(encoding="utf-8"), rf"^#{{2,4}} {re.escape(entry['section'])}\b")
+        if not body:
+            raise SystemExit(f"Abschnitt {entry['section']!r} nicht in {source.name}")
+        file = write_text(out_dir, f"{source.stem}-{entry['section'].lower().replace(' ', '-')}", source.stem, body)
+        return {"label": name, "items": [{"kind": "text", "label": entry["section"], "file": rel(file)}]}
+    mapping = printed_numbers(source)
+    printed = {page: number for number, page in mapping.items()}
+    wanted = expand(entry["slides"] if "slides" in entry else match.group(2))
+    # Beschriftet wird immer mit der Nummer, die auf der Folie steht.
+    pages = wanted if entry.get("pages") else [mapping[n] for n in wanted if n in mapping]
+    if not pages:
+        raise SystemExit(f"Keine Folie gefunden: {part!r}")
+    if not entry.get("pages") and len(pages) < len(wanted):
+        print(f"    Hinweis: {part}: ohne Folie {compress([n for n in wanted if n not in mapping])}")
+    numbers = [printed.get(page, page) for page in pages]
+    word = "Folie" if len(pages) == 1 else "Folien"
+    return {
+        "label": f"{name} · {word} {compress(numbers)}",
+        "items": [{"kind": "image", "label": f"Folie {number}", "file": rel(render(source, page, out_dir))}
+                  for page, number in zip(pages, numbers)],
+    }
+
+
+def summary_citations(path: Path) -> None:
+    """Löst die Quellenangaben im Text auf und trägt ihre Folien in `citations` ein."""
+    config_path = path.parent / "quellen.json"
+    if not config_path.exists():
+        print("  keine quellen.json: Quellenangaben bleiben Text")
+        return
+    course_dir = path.resolve().parent.parent
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    summaries = json.loads(path.read_text(encoding="utf-8"))
+    for summary in summaries:
+        citations = []
+        for ref in dict.fromkeys(m.strip() for m in CITATION.findall(summary["markdown"])):
+            # Neuer Teil nach „;“ oder nach „, “ vor einem weiteren Kürzel („VL01 F18, VL05 F6“)
+            parts = re.split(r";\s*|,\s+(?=[^\W\d]\w+ F\d)", ref)
+            citations.append({"ref": ref, "parts": [
+                citation_part(part.strip(), config, course_dir, course_dir / "_quellen") for part in parts]})
+        for item in (i for c in citations for p in c["parts"] for i in p["items"]):
+            # Schon hochgeladene Folien behalten ihren Pfad (Pfad = Inhalts-Hash).
+            digest = hashlib.sha256((path.parent / item["file"]).resolve().read_bytes()).hexdigest()
+            for old in UPLOADED.get(digest, []):
+                item["path"] = old
+        summary["citations"] = citations
+        slides = {i["file"] for c in citations for p in c["parts"] for i in p["items"]}
+        print(f"  {summary['scope']}: {len(citations)} Quellenangaben, {len(slides)} Folien/Texte")
+    path.write_text(json.dumps(summaries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+# Hash → Speicherpfade aus dem vorigen Stand der Datei
+UPLOADED: dict[str, list[str]] = {}
+
+
+def remember_uploads(path: Path) -> None:
+    for remote in re.findall(r'"path": "([0-9a-f-]{36}/[0-9a-f]{64}\.\w+)"', path.read_text(encoding="utf-8")):
+        UPLOADED[remote.split("/")[1].split(".")[0]] = [remote]
+
+
 IMAGE_LINE = re.compile(r"^!\[([^\]\n]{1,200})\]\(([^()\n]+)#(\d{1,4})\)$")
 
 
@@ -217,7 +325,9 @@ def main() -> None:
 
     for arg in sys.argv[1:]:
         if arg.endswith(".summary.json"):
+            remember_uploads(Path(arg))
             summary_images(Path(arg))
+            summary_citations(Path(arg))
             continue
         notes_path = Path(arg).resolve()
         notes_dir = notes_path.parent

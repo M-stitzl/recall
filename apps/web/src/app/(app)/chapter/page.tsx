@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
-import { TaskView } from "@/components/task-view";
+import { TaskSet } from "@/components/task-set";
 import { EmptyState, ErrorNote, Icon, Loading, PageHeader } from "@/components/ui";
 import { STEP_LABEL, keyPoints, nextStep } from "@/lib/chapter";
 import {
@@ -14,13 +14,12 @@ import {
   fetchCourses,
   fetchSummary,
   fetchTasks,
-  saveAttempts,
   saveChapterProgress,
   type ProgressPatch,
 } from "@/lib/data";
 import { errorMessage, useQuery } from "@/lib/hooks";
-import { latestAttempts, scoreTask } from "@/lib/tasks";
-import { CHAPTER_STEPS, type ChapterProgress, type ChapterStep, type Task, type TaskResponse } from "@/lib/types";
+import { latestAttempts, taskDraftKey, taskMinutes } from "@/lib/tasks";
+import { CHAPTER_STEPS, type ChapterProgress, type ChapterStep } from "@/lib/types";
 
 async function loadChapter(courseId: string, scope: string) {
   const [courses, chapters, summary, progress, tasks, notes, attempts] = await Promise.all([
@@ -48,7 +47,7 @@ const STEP_HINT: Record<ChapterStep, string> = {
   lesen: "20–30 Min. · Das Kapitel einmal gründlich lesen. Bei Rechenthemen zuerst ein gelöstes Beispiel nachvollziehen.",
   blatt: "5–10 Min. · Die Kernlogik aus dem Kopf aufschreiben und mit den Kernpunkten vergleichen.",
   karten: "15–20 Min. · Nur die Karten dieses Kapitels freigeben und lernen.",
-  aufgabe: "15–20 Min. · Ohne Hilfe und auf Klausurniveau rechnen, dann nach Lösung bewerten.",
+  aufgabe: "Ohne Hilfe und auf Klausurniveau rechnen, dann nach Lösung bewerten.",
 };
 
 function Step({
@@ -91,109 +90,6 @@ function Step({
       <p className="-mt-2 pb-3 pl-10 text-sm text-muted">{STEP_HINT[step]}</p>
       {open && <div className="pb-5 pl-10">{children}</div>}
     </li>
-  );
-}
-
-/** Aufgaben eines Schritts: beantworten, aufdecken, (offene) selbst bewerten, speichern. */
-function TaskSet({
-  tasks,
-  context,
-  onSaved,
-  submitLabel,
-}: {
-  tasks: Task[];
-  context: "vortest" | "kapitel";
-  onSaved: (summary: { score: number; max: number }) => Promise<void>;
-  submitLabel: string;
-}) {
-  const [responses, setResponses] = useState<Record<string, TaskResponse>>({});
-  const [revealed, setRevealed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-  // Neuer Durchgang = neue Aufgaben-Instanzen, sonst bleibt der getippte Text im Zahlenfeld stehen.
-  const [round, setRound] = useState(0);
-
-  const scores = tasks.map((task) => scoreTask(task, responses[task.id] ?? {}));
-  const ungraded = scores.filter((s) => !s.graded).length;
-  const total = scores.reduce((sum, s) => sum + s.score, 0);
-  const max = scores.reduce((sum, s) => sum + s.max, 0);
-
-  async function save() {
-    setBusy(true);
-    setError(null);
-    try {
-      const sessionId = crypto.randomUUID();
-      await saveAttempts(
-        tasks.map((task, index) => ({
-          task_id: task.id,
-          course_id: task.course_id,
-          context,
-          session_id: sessionId,
-          response: responses[task.id] ?? {},
-          score: scores[index].score,
-          max_points: scores[index].max,
-        })),
-      );
-      setSaved(true);
-      await onSaved({ score: total, max });
-    } catch (saveError) {
-      setError(errorMessage(saveError));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="space-y-4">
-      {tasks.map((task, index) => (
-        <TaskView
-          key={`${task.id}-${round}`}
-          task={task}
-          number={index + 1}
-          response={responses[task.id] ?? {}}
-          revealed={revealed}
-          onChange={(response) => setResponses((previous) => ({ ...previous, [task.id]: response }))}
-        />
-      ))}
-      {error && <p role="alert" className="text-sm text-again">{error}</p>}
-      {!revealed ? (
-        <button type="button" className="btn btn-primary" onClick={() => setRevealed(true)}>
-          Auflösen
-        </button>
-      ) : saved ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-semibold" data-testid="taskset-result">
-            Gespeichert: {total} von {max} Punkten.
-          </p>
-          {context === "kapitel" && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setResponses({});
-                setRound((value) => value + 1);
-                setRevealed(false);
-                setSaved(false);
-              }}
-            >
-              Nochmal rechnen
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" className="btn btn-primary" disabled={busy || ungraded > 0} onClick={() => void save()}>
-            {busy ? "Speichert …" : submitLabel}
-          </button>
-          <span className="text-sm text-muted">
-            {ungraded > 0
-              ? `Bewerte noch ${ungraded === 1 ? "die offene Aufgabe" : `${ungraded} offene Aufgaben`} nach dem Punkteschema.`
-              : `${total} von ${max} Punkten`}
-          </span>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -430,6 +326,10 @@ function ChapterPath({ courseId, scope }: { courseId: string; scope: string }) {
                   </div>
                 ) : (
                   <div className="space-y-4">
+                    <p className="text-sm text-muted">
+                      {exercises.length} {exercises.length === 1 ? "Aufgabe" : "Aufgaben"}, zusammen etwa{" "}
+                      {taskMinutes(exercises)} Minuten. Eingaben bleiben auf diesem Gerät erhalten, bis du speicherst.
+                    </p>
                     {exerciseBest > 0 && (
                       <p className="text-sm text-muted">
                         Schon bearbeitet: {exerciseBest} von {exercises.length} Aufgaben. Nochmal rechnen geht jederzeit.
@@ -437,6 +337,7 @@ function ChapterPath({ courseId, scope }: { courseId: string; scope: string }) {
                     )}
                     <TaskSet
                       tasks={exercises}
+                      draftKey={taskDraftKey(courseId, scope)}
                       context="kapitel"
                       submitLabel="Ergebnis speichern"
                       onSaved={async () => {

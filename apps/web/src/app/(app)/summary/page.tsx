@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { CitationDialog } from "@/components/citation-dialog";
 import { signedUrl } from "@/components/slide-image";
+import { TaskSet } from "@/components/task-set";
 import { summaryHeadings } from "@recall/schema";
 import { EmptyState, ErrorNote, Loading, PageHeader, formatDate } from "@/components/ui";
-import { fetchCourses, fetchSummaries } from "@/lib/data";
+import { fetchCourses, fetchSummaries, fetchTasks, saveChapterProgress } from "@/lib/data";
 import { useQuery } from "@/lib/hooks";
 import { renderMarkdown } from "@/lib/render";
-import type { Summary } from "@/lib/types";
+import { taskDraftKey, taskMinutes } from "@/lib/tasks";
+import type { SourceItem, Summary, Task } from "@/lib/types";
 
 type Heading = { level: 2 | 3; text: string; slug: string };
 
@@ -93,6 +96,32 @@ function useActiveHeading(slugs: string[], key: string): string | null {
   return state.key === key ? state.slug : null;
 }
 
+const EXERCISES: Heading = { level: 2, text: "Übungen auf Klausurniveau", slug: "uebungen" };
+
+/** Klausuraufgaben am Ende eines Kapitels – dieselben wie im letzten Schritt des Kapitelpfads. */
+function Exercises({ courseId, scope, tasks }: { courseId: string; scope: string; tasks: Task[] }) {
+  return (
+    <section className="mt-10 max-w-3xl border-t border-border pt-6 print:hidden" data-testid="summary-exercises">
+      <h2 id={EXERCISES.slug} className="scroll-mt-20 text-[1.3125rem] font-semibold leading-tight tracking-[-0.01em]">
+        {EXERCISES.text}
+      </h2>
+      <p className="mb-5 mt-1 text-sm text-muted">
+        {tasks.length} {tasks.length === 1 ? "Aufgabe" : "Aufgaben"}, zusammen etwa {taskMinutes(tasks)} Minuten. Rechne
+        ohne Unterlagen; Eingaben bleiben auf diesem Gerät erhalten, bis du speicherst.
+      </p>
+      <TaskSet
+        tasks={tasks}
+        context="kapitel"
+        draftKey={taskDraftKey(courseId, scope)}
+        submitLabel="Ergebnis speichern"
+        onSaved={async () => {
+          await saveChapterProgress(courseId, scope, { step: ["aufgabe", true] });
+        }}
+      />
+    </section>
+  );
+}
+
 /** Ein Abschnitt: Inhaltsverzeichnis (nur schmal), Text, ausgewertete Quellen. */
 function SummaryBody({
   summary,
@@ -110,9 +139,11 @@ function SummaryBody({
       renderMarkdown(summary.markdown, {
         anchors: !print,
         images: new Map((summary.images ?? []).map((image) => [image.ref, image])),
+        citations: new Map((summary.citations ?? []).map((citation) => [citation.ref, citation])),
       }),
-    [summary.markdown, summary.images, print],
+    [summary.markdown, summary.images, summary.citations, print],
   );
+  const [source, setSource] = useState<{ label: string; items: SourceItem[] } | null>(null);
   const textRef = useRef<HTMLDivElement>(null);
 
   // Sprung zu einem Anker (z. B. „nachlesen“ im Kapitelpfad): der Text ist erst nach dem Laden da.
@@ -158,8 +189,17 @@ function SummaryBody({
         ref={textRef}
         className="summary-text"
         data-testid={print ? undefined : "summary-text"}
+        onClick={(event) => {
+          // Die Quellen-Buttons stecken im gerenderten HTML, deshalb ein Handler für alle.
+          const button = (event.target as HTMLElement).closest<HTMLElement>("button[data-cite]");
+          if (!button) return;
+          const citation = summary.citations.find((entry) => entry.ref === button.dataset.cite);
+          const part = citation?.parts[Number(button.dataset.part)];
+          if (part && part.items.length > 0) setSource(part);
+        }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
+      {source && <CitationDialog label={source.label} items={source.items} onClose={() => setSource(null)} />}
       <footer className="mt-10 max-w-[68ch] border-t border-border pt-4 text-xs text-muted break-words">
         <p>Erstellt am {formatDate(summary.generated_at)} aus {summary.sources.length} Quellen:</p>
         <ul className="mt-1 list-disc pl-5">
@@ -213,8 +253,16 @@ function SummaryDetail() {
   // Aus dem Kapitelpfad: Abschnitt vorwählen und unten zurückführen.
   const initialScope = params.get("scope");
   const { data, error, loading, reload } = useQuery(async () => {
-    const [courses, summaries] = await Promise.all([fetchCourses(), fetchSummaries(courseId)]);
-    return { course: courses.find((c) => c.id === courseId) ?? null, summaries };
+    const [courses, summaries, tasks] = await Promise.all([
+      fetchCourses(),
+      fetchSummaries(courseId),
+      fetchTasks(courseId),
+    ]);
+    return {
+      course: courses.find((c) => c.id === courseId) ?? null,
+      summaries,
+      exercises: tasks.filter((task) => task.purpose === "uebung"),
+    };
   }, courseId);
   const [selected, setSelected] = useState<string | null>(initialScope);
   // „Als PDF“: `printAll` hängt die Druckfassung aller Abschnitte ein und bleibt danach stehen
@@ -240,7 +288,14 @@ function SummaryDetail() {
     };
   }, [busy]);
   const current = data?.summaries.find((s) => s.scope === selected) ?? data?.summaries[0];
-  const headings = useMemo(() => (current ? summaryHeadings(current.markdown) : []), [current]);
+  const exercises = useMemo(
+    () => (data && current ? data.exercises.filter((task) => task.chapter === current.scope) : []),
+    [data, current],
+  );
+  const headings = useMemo(
+    () => (current ? [...summaryHeadings(current.markdown), ...(exercises.length > 0 ? [EXERCISES] : [])] : []),
+    [current, exercises],
+  );
   // Kurs und Abschnitt zusammen: ein anderer Kurs mit gleichem Abschnitt rendert neuen Text.
   const textKey = current ? `${courseId}/${current.scope}/${current.generated_at}` : "";
   const active = useActiveHeading(
@@ -362,6 +417,9 @@ function SummaryDetail() {
             <p className="mb-1 hidden text-sm print:block">{course.name}</p>
             <h2 className="mb-4 hidden text-xl font-semibold print:block">{current.title}</h2>
             <SummaryBody key={textKey} summary={current} headings={headings} />
+            {exercises.length > 0 && (
+              <Exercises key={`${textKey}/uebungen`} courseId={course.id} scope={current.scope} tasks={exercises} />
+            )}
             {current.position > 0 && (
               <div className="mt-8 max-w-[68ch] print:hidden">
                 <Link href={`/chapter?course=${course.id}&scope=${current.scope}`} className="btn btn-sm">

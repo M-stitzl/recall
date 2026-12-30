@@ -806,6 +806,75 @@ test("Zusammenfassung: eingebundene Folie und Export als PDF", async ({ page }) 
   await expect(page.locator("[data-testid=summary-print]")).toHaveCount(0);
 });
 
+test("Zusammenfassung: Quellen-Button blendet Folien ein, Übungen stehen am Kapitelende", async ({ page }) => {
+  const admin = getAdmin();
+  const png = readFileSync(path.join(__dirname, "../public/icons/icon-512.png"));
+  const slides = ["a", "b"].map((letter) => `${userId}/${letter.repeat(64)}.png`);
+  for (const slide of slides) {
+    const { error } = await admin.storage.from("slides").upload(slide, png, { contentType: "image/png", upsert: true });
+    if (error) throw error;
+  }
+  const course = "E2E Quellen";
+  const citation = (paths: string[]) => ({
+    ref: "Tut3 F21–22; Paper 2005",
+    parts: [
+      { label: "Tut3 · Folien 21–22", items: paths.map((p, i) => ({ kind: "image", label: `Folie ${21 + i}`, path: p })) },
+      { label: "Paper 2005", items: [] },
+    ],
+  });
+  const summary = {
+    course, scope: "01-block", title: "Block eins", position: 1, sources: ["Tut3.pdf"],
+    markdown: `## Hebel\n\n${"Ein Satz zum Thema. ".repeat(12)} *(Tut3 F21–22; Paper 2005)*`,
+    citations: [citation(slides)],
+  };
+  const foreign = await admin.rpc("import_summaries_for", {
+    p_user: userId,
+    p_summaries: [{ ...summary, citations: [citation([`00000000-0000-0000-0000-000000000000/${"a".repeat(64)}.png`])] }],
+  });
+  expect(foreign.error?.message).toContain("summary_citation_not_uploaded_or_foreign");
+  expect((await admin.rpc("import_summaries_for", { p_user: userId, p_summaries: [summary] })).error).toBeNull();
+  const task = (key: string, answer: number) => ({
+    key, chapter: "01-block", purpose: "uebung", kind: "zahl", prompt: `Aufgabe ${key}`, points: 2, minutes: 7, answer, solution: `Lösung ${key}`,
+  });
+  const imported = await admin.rpc("import_tasks_for", { p_user: userId, p_data: { course, tasks: [task("u1", 5), task("u2", 7)] } });
+  expect(imported.error).toBeNull();
+
+  await login(page);
+  const { data: courseRow } = await admin.from("courses").select("id").eq("user_id", userId).eq("name", course).single();
+  await page.goto(`/summary?id=${courseRow!.id}`);
+  const text = page.getByTestId("summary-text");
+  await expect(text).toContainText("Paper 2005");
+  await expect(text).not.toContainText("*(");
+  await text.getByRole("button", { name: "Tut3 · Folien 21–22" }).click();
+  const dialog = page.getByTestId("citation-dialog");
+  const image = dialog.locator("img");
+  await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(dialog.getByTestId("citation-position")).toHaveText("Folie 21 · 1 von 2");
+  await dialog.getByRole("button", { name: "Weiter" }).click();
+  await expect(dialog.getByTestId("citation-position")).toHaveText("Folie 22 · 2 von 2");
+  await expect(dialog.getByRole("button", { name: "Weiter" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Schließen" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Übungen: einzeln auflösen, Entwurf übersteht das Neuladen, gemeinsam speichern
+  const exercises = page.getByTestId("summary-exercises");
+  await expect(exercises).toContainText("2 Aufgaben, zusammen etwa 14 Minuten");
+  await exercises.getByLabel("Ergebnis").first().fill("5");
+  await exercises.getByRole("button", { name: "Lösung zu Aufgabe 1 zeigen" }).click();
+  await expect(exercises.getByTestId("task-score")).toHaveText("2/2");
+  await expect(exercises.getByText("Lösung u2")).toHaveCount(0);
+  await page.reload();
+  await expect(exercises.getByLabel("Ergebnis").first()).toHaveValue("5");
+  await expect(exercises.getByTestId("task-score")).toHaveText("2/2");
+  await exercises.getByLabel("Ergebnis").nth(1).fill("8");
+  await exercises.getByRole("button", { name: "Alle auflösen" }).click();
+  await exercises.getByRole("button", { name: "Ergebnis speichern" }).click();
+  await expect(exercises.getByTestId("taskset-result")).toHaveText("Gespeichert: 2 von 4 Punkten.");
+  expect(await count("task_attempts", { context: "kapitel" })).toBe(2);
+  const { data: progress } = await admin.from("chapter_progress").select("steps").eq("user_id", userId).eq("chapter", "01-block").single();
+  expect((progress!.steps as Record<string, string>).aufgabe).toBeTruthy();
+});
+
 test("Zusammenfassung: Druckfassung enthält alle Abschnitte", async ({ page }) => {
   const course = "E2E Druck";
   const summaries = ["Erster", "Zweiter", "Dritter"].map((title, index) => ({
